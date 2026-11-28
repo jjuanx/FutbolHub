@@ -1,0 +1,35 @@
+# Issue #8: production service. MariaDB is managed externally in filess.io.
+services:
+  - type: web
+    name: futbolhub
+    runtime: docker
+    plan: free
+    branch: main
+    dockerfilePath: ./docker/images/Dockerfile.render
+    dockerContext: .
+    autoDeployTrigger: 'off'
+    healthCheckPath: /
+    envVars:
+      - key: FLASK_APP_NAME
+        value: FutbolHub
+      - key: FLASK_ENV
+        value: production
+      - key: WORKING_DIR
+        value: /workspace/
+      # The existing Render entrypoint binds Gunicorn to port 80.
+      - key: PORT
+        value: '80'
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DOMAIN
+        sync: false
+      - key: MARIADB_HOSTNAME
+        sync: false
+      - key: MARIADB_PORT
+        sync: false
+      - key: MARIADB_DATABASE
+        sync: false
+      - key: MARIADB_USER
+        sync: false
+      - key: MARIADB_PASSWORD
+        sync: false
