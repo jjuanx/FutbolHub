@@ -1,5 +1,16 @@
 # Decisiones del Equipo — FutbolHub
 
+### 29/11/2026 — Almacenamiento local de Fakenodo (#27)
+
+- **Propuesta de Manuel:** almacenar depósitos y bytes de archivos en SQLite
+  bajo `uploads/fakenodo/`, sin dependencias adicionales ni cambios en MariaDB.
+  Permite conservar los datos al reiniciar el contenedor de desarrollo y
+  aislar las pruebas con archivos temporales. Los DOIs son ficticios.
+- **Alcance:** feature solo de desarrollo/pruebas, sin autenticación ni
+  registro externo de DOIs. Versionado y conexión del hub quedan en #28/#29.
+- **Revisión:** pendiente de Alejandro. Detalles en la
+  [documentación de la API](../fakenodo-api.md).
+
 Esta página recoge de forma cronológica todas las decisiones técnicas, arquitectónicas y organizativas adoptadas por el equipo junto con su justificación (Acta Fundacional, sección 4).
 
 ---
