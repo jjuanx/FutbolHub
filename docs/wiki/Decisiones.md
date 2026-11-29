@@ -1,5 +1,14 @@
 # Decisiones del Equipo — FutbolHub
 
+### 29/11/2026 — Propuesta de implementación de Fakenodo (#26)
+
+- **Propuesta de Manuel:** implementar Fakenodo como feature de Flask solo en
+  `features_dev`, reutilizando Docker y las pruebas del proyecto sin un
+  contenedor adicional. La API vive bajo `/fakenodo`; el esqueleto expone
+  `/fakenodo/health`. Los endpoints de depósitos se desarrollan en la #27.
+- **Estado:** pendiente de revisión de Alejandro y de verificar el arranque
+  en Docker. Véase la [guía de Fakenodo](../fakenodo.md).
+
 Esta página recoge de forma cronológica todas las decisiones técnicas, arquitectónicas y organizativas adoptadas por el equipo junto con su justificación (Acta Fundacional, sección 4).
 
 ---
