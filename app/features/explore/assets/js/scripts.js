@@ -32,6 +32,9 @@ function send_query() {
         ['input', 'change'].forEach(eventType => filter.addEventListener(eventType, () => {
             const csrfToken = document.getElementById('csrf_token').value;
 
+            const authorInput = document.querySelector('#author');
+            const dateFromInput = document.querySelector('#date_from');
+            const dateToInput = document.querySelector('#date_to');
             const competitionInput = document.querySelector('#competition');
             const seasonInput = document.querySelector('#season');
             const countryInput = document.querySelector('#country');
@@ -42,6 +45,9 @@ function send_query() {
                 query: document.querySelector('#query').value,
                 publication_type: document.querySelector('#publication_type').value,
                 sorting: document.querySelector('[name="sorting"]:checked').value,
+                author: authorInput ? authorInput.value : '',
+                date_from: dateFromInput ? dateFromInput.value : '',
+                date_to: dateToInput ? dateToInput.value : '',
                 competition: competitionInput ? competitionInput.value : '',
                 season: seasonInput ? seasonInput.value : '',
                 country: countryInput ? countryInput.value : '',
@@ -220,7 +226,7 @@ function clearFilters() {
         // option.dispatchEvent(new Event('input', {bubbles: true}));
     });
 
-    ['#competition', '#season', '#country', '#team'].forEach(selector => {
+    ['#author', '#date_from', '#date_to', '#competition', '#season', '#country', '#team'].forEach(selector => {
         const el = document.querySelector(selector);
         if (el) el.value = "";
     });

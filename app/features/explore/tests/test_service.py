@@ -6,9 +6,17 @@ import pytest
 
 from app import db
 from app.features.auth.models import User
-from app.features.dataset.models import Author, DataSet, DSMetaData, PublicationType
+from app.features.dataset.models import (
+    Author,
+    DataSet,
+    DSMetaData,
+    FootballDataSet,
+    PublicationType,
+)
 from app.features.explore.services import ExploreService
 from app.features.featuremodel.models import FeatureModel, FMMetaData
+from app.features.hubfile.models import Hubfile
+from app.features.resultsfile.models import ResultsFile
 
 pytestmark = pytest.mark.service
 
@@ -111,22 +119,46 @@ def test_filter_forwards_publication_type_to_the_repository(test_app, clean_data
         assert _titles(ExploreService().filter(publication_type="book")) == ["Car Configurator"]
 
 
+def test_filter_forwards_author_and_date_range_to_the_repository(test_app, clean_database):
+    with test_app.app_context():
+        _seed_corpus()
+        service = ExploreService()
+        assert _titles(service.filter(author="Bob")) == ["Car Configurator"]
+        assert _titles(service.filter(date_from="2024-02-01", date_to="2024-02-28")) == ["Car Configurator"]
+        assert _titles(service.filter(date_from="2024-03-10", date_to="2024-01-01")) == []
+
+
 def test_filter_forwards_domain_filters_to_the_repository(test_app, clean_database):
     with test_app.app_context():
         _seed_corpus()
-        ds = DataSet.query.filter(DataSet.ds_meta_data.has(title="Smart Home")).first()
-        ds.ds_meta_data.competition = "LaLiga"
-        ds.ds_meta_data.season = "2024-25"
-        ds.ds_meta_data.country = "España"
-        ds.ds_meta_data.teams = ["Sevilla FC", "Real Betis"]
+        meta = DSMetaData(
+            title="LaLiga 2024-25",
+            description="Temporada LaLiga",
+            publication_type=PublicationType.JOURNAL_ARTICLE,
+            dataset_doi="10.1234/laliga",
+            tags="football",
+        )
+        db.session.add(meta)
+        db.session.flush()
+        db.session.add(Author(name="Juan Perez", affiliation="US", ds_meta_data_id=meta.id))
+        fds = FootballDataSet(
+            user_id=_owner().id,
+            ds_meta_data_id=meta.id,
+            created_at=datetime(2024, 6, 1),
+            competition="LaLiga",
+            season="2024-25",
+            country="España",
+            number_of_teams=20,
+            data_source="https://laliga.com",
+        )
+        db.session.add(fds)
+        db.session.flush()
+        rf = ResultsFile(data_set_id=fds.id, number_of_matches=10)
+        db.session.add(rf)
+        db.session.flush()
+        db.session.add(Hubfile(name="j1.csv", checksum="abc", size=100, results_file_id=rf.id))
         db.session.commit()
+        db.session.remove()
 
         service = ExploreService()
-        assert _titles(
-            service.filter(
-                competition="LaLiga",
-                season="2024-25",
-                country="España",
-                team="Sevilla FC",
-            )
-        ) == ["Smart Home"]
+        assert _titles(service.filter(competition="LaLiga", season="2024-25", country="España")) == ["LaLiga 2024-25"]

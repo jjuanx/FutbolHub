@@ -6,8 +6,16 @@ import pytest
 
 from app import db
 from app.features.auth.models import User
-from app.features.dataset.models import Author, DataSet, DSMetaData, PublicationType
+from app.features.dataset.models import (
+    Author,
+    DataSet,
+    DSMetaData,
+    FootballDataSet,
+    PublicationType,
+)
 from app.features.featuremodel.models import FeatureModel, FMMetaData
+from app.features.hubfile.models import Hubfile
+from app.features.resultsfile.models import ResultsFile
 
 pytestmark = pytest.mark.integration
 
@@ -82,6 +90,9 @@ def test_explore_page_renders_the_search_form(test_client):
     assert b"<b>Explore</b>" in response.data
     assert b'name="query"' in response.data
     assert b'name="publication_type"' in response.data
+    assert b'name="author"' in response.data
+    assert b'name="date_from"' in response.data
+    assert b'name="date_to"' in response.data
     assert b'name="competition"' in response.data
     assert b'name="season"' in response.data
     assert b'name="country"' in response.data
@@ -137,15 +148,61 @@ def test_search_without_a_json_body_behaves_like_an_unfiltered_search(test_app, 
     ]
 
 
-def test_search_filters_by_competition_season_country_and_team(test_app, test_client):
+def test_search_filters_by_author_and_date_range(test_app, test_client):
+    _seed_corpus(test_app)
+
+    by_author = test_client.post("/explore", json={"author": "Carol Poe"})
+    assert by_author.status_code == 200
+    assert [d["title"] for d in by_author.get_json()] == ["Home Banking"]
+
+    by_affiliation = test_client.post("/explore", json={"author": "Some University", "date_to": "2024-02-01"})
+    assert by_affiliation.status_code == 200
+    assert [d["title"] for d in by_affiliation.get_json()] == ["Car Configurator", "Smart Home"]
+
+    empty_range = test_client.post("/explore", json={"date_from": "2024-03-01", "date_to": "2024-01-01"})
+    assert empty_range.status_code == 200
+    assert empty_range.get_json() == []
+
+
+def test_search_filters_by_competition_season_country_and_team(test_app, test_client, tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
     _seed_corpus(test_app)
     with test_app.app_context():
-        ds = DataSet.query.filter(DataSet.ds_meta_data.has(title="Smart Home")).first()
-        ds.ds_meta_data.competition = "LaLiga"
-        ds.ds_meta_data.season = "2024-25"
-        ds.ds_meta_data.country = "España"
-        ds.ds_meta_data.teams = ["Sevilla FC", "Real Betis"]
+        meta = DSMetaData(
+            title="LaLiga 2024-25",
+            description="Temporada LaLiga",
+            publication_type=PublicationType.JOURNAL_ARTICLE,
+            dataset_doi="10.1234/laliga",
+            tags="football",
+        )
+        db.session.add(meta)
+        db.session.flush()
+        db.session.add(Author(name="Juan Perez", affiliation="US", ds_meta_data_id=meta.id))
+        fds = FootballDataSet(
+            user_id=_owner().id,
+            ds_meta_data_id=meta.id,
+            created_at=datetime(2024, 6, 1),
+            competition="LaLiga",
+            season="2024-25",
+            country="España",
+            number_of_teams=20,
+            data_source="https://laliga.com",
+        )
+        db.session.add(fds)
+        db.session.flush()
+        rf = ResultsFile(data_set_id=fds.id, number_of_matches=1)
+        db.session.add(rf)
+        db.session.flush()
+        db.session.add(Hubfile(name="j1.csv", checksum="abc", size=100, results_file_id=rf.id))
         db.session.commit()
+
+        ds_dir = tmp_path / "uploads" / f"user_{fds.user_id}" / f"dataset_{fds.id}"
+        ds_dir.mkdir(parents=True, exist_ok=True)
+        (ds_dir / "j1.csv").write_text(
+            "jornada,fecha,local,visitante,goles_local,goles_visitante\n" "1,2024-08-15,Sevilla FC,Real Betis,2,1\n",
+            encoding="utf-8",
+        )
+        db.session.remove()
 
     response = test_client.post(
         "/explore",
@@ -157,4 +214,4 @@ def test_search_filters_by_competition_season_country_and_team(test_app, test_cl
         },
     )
     assert response.status_code == 200
-    assert [d["title"] for d in response.get_json()] == ["Smart Home"]
+    assert [d["title"] for d in response.get_json()] == ["LaLiga 2024-25"]
