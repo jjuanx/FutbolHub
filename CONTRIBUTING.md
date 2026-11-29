@@ -485,6 +485,10 @@ Hecho* (y *Bloqueada*, con el motivo en la issue).
 4. Si pides cambios, el autor los hace en la misma rama, los sube y lo indica
    en la issue; el revisor vuelve a revisar.
 
+No puede revisar quien haya hecho commits de la issue, aunque no sea su
+responsable. La plantilla se publica como texto normal: dentro de un bloque de
+código no cuenta como revisión (`CI_issue_closed.yml` reabre la issue).
+
 ### Tras el visto bueno
 
 1. Se **quita al revisor** de los asignados, para que deje de salirle en

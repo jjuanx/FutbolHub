@@ -10,6 +10,9 @@
 #   - has a "Resultado" line with "✅ Aprobado" and without "❌"
 #   - is written by someone who is not the "Responsable" of the Seguimiento table
 #     (falls back to the assignees if the table has none)
+#   - is written by someone who did not author any commit "(#N)" of the issue in
+#     trunk (merge commits do not count: integrating is not doing the work)
+# Code blocks and inline code are ignored: a quoted template is not a review.
 # Only the LAST review comment counts: a later "❌ Cambios solicitados" cancels
 # an earlier approval.
 # Issues closed as "not planned" or "duplicate" are exempt.
@@ -22,6 +25,7 @@ on:
     types: [closed]
 
 permissions:
+  contents: read
   issues: write
 
 jobs:
@@ -52,24 +56,59 @@ jobs:
               per_page: 100,
             });
 
+            // Drop fenced blocks and inline code. An unclosed fence runs to the end.
+            const stripCode = (body) => {
+              let fence = null;
+              const kept = [];
+              for (const line of (body || '').split(/\r?\n/)) {
+                const [, marker, rest] = line.match(/^\s*(`{3,}|~{3,})(.*)$/) || [];
+                if (fence) {
+                  if (marker && marker.startsWith(fence) && !rest.trim()) fence = null;
+                } else if (marker && !(marker[0] === '`' && rest.includes('`'))) {
+                  fence = marker;
+                } else {
+                  kept.push(line);
+                }
+              }
+              return kept.join('\n').replace(/(`+)(?:(?!\1).)+\1/g, '');
+            };
+
+            // Whoever committed work for the issue cannot review it either.
+            const commits = await github.paginate(github.rest.repos.listCommits, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              sha: 'trunk',
+              since: issue.created_at, // older "(#N)" commits come from the upstream history
+              per_page: 100,
+            });
+            const reference = new RegExp(`\\(#${issue.number}\\)\\s*$`);
+            const authors = commits
+              .filter((c) => c.parents.length < 2)
+              .filter((c) => reference.test(c.commit.message.split('\n')[0]))
+              // c.author is null when the commit email has no GitHub account: use the git name.
+              .map((c) => (c.author ? c.author.login : c.commit.author.name).toLowerCase());
+
             const problems = [];
-            const reviews = comments.filter(
-              (c) => c.user.type !== 'Bot' && /^##\s+Revisión de/m.test(c.body)
-            );
+            const reviews = comments
+              .filter((c) => c.user.type !== 'Bot')
+              .map((c) => ({ user: c.user, body: stripCode(c.body) }))
+              .filter((c) => /^##\s+Revisión de/m.test(c.body));
             if (reviews.length === 0) {
               problems.push('No hay ningún comentario de revisión (`## Revisión de <rama>`, plantilla en CONTRIBUTING.md).');
             } else {
               const c = reviews[reviews.length - 1];
               const result = (c.body.match(/^\*\*Resultado:\*\*.*$/m) || [''])[0];
+              const reviewer = c.user.login.toLowerCase();
               const approved =
                 !/- \[ \]/.test(c.body) &&
                 /- \[x\]/i.test(c.body) &&
                 result.includes('✅ Aprobado') &&
                 !result.includes('❌') &&
-                !owners.includes(c.user.login.toLowerCase());
+                !owners.includes(reviewer) &&
+                !authors.includes(reviewer);
               if (!approved) {
                 problems.push(
-                  'La última revisión no cumple los requisitos: todos los puntos marcados (`- [x]`), `**Resultado:** ✅ Aprobado` (sin `❌`) y escrita por alguien distinto del responsable.'
+                  'La última revisión no cumple los requisitos: todos los puntos marcados (`- [x]`), `**Resultado:** ✅ Aprobado` (sin `❌`) y escrita por alguien que no sea el responsable ni haya hecho commits de la issue.'
                 );
               }
             }
