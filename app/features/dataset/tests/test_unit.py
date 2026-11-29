@@ -6,7 +6,7 @@ instead of persisted rows.
 """
 
 import hashlib
-from datetime import date
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -23,6 +23,7 @@ from app.features.dataset.models import (
     PublicationType,
     validate_number_of_teams,
 )
+from app.features.dataset.seeders import ACTIVITY_PROFILES, activity_dates
 from app.features.dataset.services import SizeService, calculate_checksum_and_size
 from app.features.featuremodel.models import FeatureModel
 from app.features.hubfile.models import Hubfile
@@ -266,3 +267,39 @@ def test_ds_metrics_repr_shows_the_metrics_of_its_type():
 def test_dataset_repr_names_its_type():
     assert repr(DataSet(id=4)) == "DataSet<4>"
     assert repr(_football(id=5)) == "FootballDataSet<5>"
+
+
+# --------------------------------------------------------------------------
+# Seeded activity (#23): downloads with varied dates for #214 and #211
+# --------------------------------------------------------------------------
+
+
+def _count_in_last(days, dates, now):
+    return sum(now - date <= timedelta(days=days) for date in dates)
+
+
+@pytest.mark.parametrize("index", range(len(ACTIVITY_PROFILES)))
+def test_activity_dates_match_the_declared_windows(index):
+    now = datetime(2026, 11, 29, 12, 0)
+    last_week, last_month, older = ACTIVITY_PROFILES[index]
+
+    dates = activity_dates(index, now)
+
+    assert _count_in_last(7, dates, now) == last_week
+    assert _count_in_last(30, dates, now) == last_week + last_month
+    assert len(dates) == last_week + last_month + older
+    assert all(date < now for date in dates)
+
+
+def test_activity_rankings_have_no_ties():
+    weekly = [week for week, _, _ in ACTIVITY_PROFILES]
+    monthly = [week + month for week, month, _ in ACTIVITY_PROFILES]
+
+    assert len(set(weekly)) == len(weekly)
+    assert len(set(monthly)) == len(monthly)
+
+
+def test_activity_profiles_repeat_when_there_are_more_datasets():
+    now = datetime(2026, 11, 29, 12, 0)
+
+    assert activity_dates(len(ACTIVITY_PROFILES), now) == activity_dates(0, now)
