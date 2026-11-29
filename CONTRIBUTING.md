@@ -77,8 +77,12 @@ puntos de esta lista y deja constancia en la issue (ver sección 7 del acta).
 2. El revisor examina el diff frente a `trunk` en un plazo de **48 h**:
    `git diff trunk...<rama>` o la comparación de ramas de GitHub.
 3. Comentarios y visto bueno quedan **en la issue**.
-4. Con el visto bueno y el CI en verde, el autor integra en `trunk`, borra la
-   rama y cierra la issue referenciando el commit.
+4. Si el resultado es **❌ Cambios solicitados**, el autor corrige en la misma
+   rama y responde en la issue con un comentario **`## Cambios aplicados`**
+   que contesta cada punto y cita el commit (plantilla abajo). No hace falta
+   otra revisión de lo ya comentado (sección 9).
+5. Con el visto bueno (o los cambios aplicados) y el CI en verde, el autor
+   integra en `trunk`, borra la rama y cierra la issue referenciando el commit.
 
 ### Plantilla de comentario de revisión
 
@@ -99,6 +103,30 @@ El revisor puede copiar y pegar este bloque como comentario en la issue:
 **Comentarios:**
 (detallar aquí)
 ```
+
+Deja **un solo resultado**, con su emoji: `✅ Aprobado` o `❌ Cambios
+solicitados`. Al cerrar la issue, `CI_issue_closed.yml` la reabre si la
+revisión dice `Aprobado` sin `✅`, si conserva los dos resultados o, al
+aprobar, si queda algún punto sin marcar (los que no apliquen: `- [x] … — N/A`).
+Al pedir cambios se pueden dejar sin marcar los puntos que fallan.
+
+### Plantilla de respuesta a una revisión con cambios solicitados
+
+El **responsable** de la issue la publica cuando ha corregido lo pedido:
+
+```markdown
+## Cambios aplicados
+
+Corregido en <sha del commit>.
+
+1. <punto 1 de la revisión>: qué se ha cambiado.
+2. <punto 2 de la revisión>: qué se ha cambiado, o por qué no se cambia.
+```
+
+El workflow solo la tiene en cuenta si es **posterior** a la última revisión,
+la escribe el **responsable** de la tabla *Seguimiento* y cita un commit que
+**existe** en el repositorio (SHA corto o completo). Si el revisor vuelve a
+pedir cambios después, hace falta otro `## Cambios aplicados`.
 
 ---
 
@@ -350,7 +378,8 @@ app/features/dataset/tests/
 8. git push origin 17-validador-csv
 9. Pasar issue a "En revisión" y añadir al revisor como asignado (sección 9)
 10. Revisor: aplicar la checklist (sección 1) y dejar constancia en la issue
-11. Con visto bueno: integrar en trunk, borrar la rama y cerrar la issue (sección 10)
+    Si pide cambios: corregir y responder con "## Cambios aplicados" + commit (sección 9)
+11. Con visto bueno o cambios aplicados: integrar en trunk, borrar la rama y cerrar la issue (sección 10)
 ```
 
 > ⚠️ **Nunca se integra en trunk con el CI en rojo.** Si trunk se rompe,
@@ -482,10 +511,24 @@ Hecho* (y *Bloqueada*, con el motivo en la issue).
    `trunk`.)
 3. Aplica la checklist de la sección 1 y deja el resultado como comentario en
    la issue, con la plantilla de revisión.
-4. Si pides cambios, el autor los hace en la misma rama, los sube y lo indica
-   en la issue; el revisor vuelve a revisar.
+4. Si pides cambios, marca el resultado como **❌ Cambios solicitados** y
+   explica cada punto. No hace falta que vuelvas a revisar: lo que pidas es
+   lo que el autor tiene que corregir.
 
-### Tras el visto bueno
+### Autor: responder a los cambios solicitados
+
+1. Corrige en la misma rama, sube los commits y espera el CI en verde.
+2. Responde en la issue con la plantilla **`## Cambios aplicados`** (sección
+   1): contesta **cada punto** de la revisión y cita el commit de la
+   corrección. Si no aplicas algún punto, explica por qué.
+3. Con eso la issue se puede integrar y cerrar **sin otra revisión** de lo ya
+   comentado (decisión del PM del 27/11/2026, #50). `CI_issue_closed.yml` lo
+   reconoce y no reabre la issue.
+4. Si la corrección cambia algo que el revisor no había visto (código nuevo,
+   otro enfoque), pide una revisión nueva en lugar de responder con
+   «Cambios aplicados».
+
+### Tras el visto bueno (o los cambios aplicados)
 
 1. Se **quita al revisor** de los asignados, para que deje de salirle en
    *Mis revisiones*:
@@ -503,7 +546,9 @@ cuando tiene el visto bueno registrado en la issue y el CI de la rama en verde.
 
 ### Lista de comprobación de integración
 
-- [ ] La issue tiene el visto bueno del revisor y se le ha quitado de asignado.
+- [ ] La issue tiene el visto bueno del revisor (o, si pidió cambios, el
+      comentario `## Cambios aplicados` del responsable con el commit) y se le
+      ha quitado de asignado.
 - [ ] El CI de la rama está en verde.
 - [ ] Rama actualizada con `trunk` y conflictos resueltos **en la rama**:
       ```bash
