@@ -14,7 +14,7 @@ from flask import (
 from flask_login import current_user, login_required
 
 from app.features.dataset import dataset_bp
-from app.features.dataset.forms import DataSetForm
+from app.features.dataset.forms import DataSetForm, EditDataSetForm
 from app.features.dataset.services import (
     DataSetService,
     DOIMappingService,
@@ -57,6 +57,25 @@ def list_dataset():
         datasets=dataset_service.get_synchronized(current_user.id),
         local_datasets=dataset_service.get_unsynchronized(current_user.id),
     )
+
+
+@dataset_bp.route("/dataset/<int:dataset_id>/edit", methods=["GET", "POST"])
+@login_required
+def edit_dataset(dataset_id):
+    dataset = dataset_service.get_any_dataset(dataset_id)
+    if not dataset:
+        abort(404)
+    if dataset.user_id != current_user.id:
+        abort(403)
+
+    form = EditDataSetForm() if request.method == "POST" else EditDataSetForm.from_dataset(dataset)
+    if request.method == "POST" and form.validate_on_submit():
+        result = dataset_service.update_metadata(dataset, form.get_changes(), current_user)
+        if result["code"] == 200:
+            return redirect(url_for("dataset.list_dataset"))
+        form.title.errors.append(result["message"])
+    status = 400 if request.method == "POST" else 200
+    return render_template("dataset/edit_dataset.html", form=form, dataset=dataset), status
 
 
 @dataset_bp.route("/dataset/file/upload", methods=["POST"])

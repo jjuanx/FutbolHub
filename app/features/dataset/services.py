@@ -9,7 +9,7 @@ from flask import request
 from splent_framework.services.BaseService import BaseService
 
 from app.features.auth.services import AuthenticationService
-from app.features.dataset.models import DataSet, DSMetaData, DSViewRecord
+from app.features.dataset.models import BaseDataset, DataSet, DatasetType, DSMetaData, DSViewRecord
 from app.features.dataset.repositories import (
     AuthorRepository,
     DataSetRepository,
@@ -26,6 +26,20 @@ from app.features.hubfile.repositories import (
 )
 
 logger = logging.getLogger(__name__)
+
+# What an owner can edit (#37). The football fields only apply to football datasets.
+EDITABLE_METADATA_FIELDS = ("title", "description", "publication_type", "publication_doi", "tags")
+EDITABLE_FOOTBALL_FIELDS = ("competition", "country", "data_source")
+
+
+def _plain(value):
+    """A value as it is stored in a change record: enums by name, empty text as None."""
+    if hasattr(value, "name") and hasattr(value, "value"):
+        return value.name
+    if isinstance(value, str):
+        value = value.strip()
+        return value or None
+    return value
 
 
 def calculate_checksum_and_size(file_path):
@@ -132,6 +146,48 @@ class DataSetService(BaseService):
 
     def update_dsmetadata(self, id, **kwargs):
         return self.dsmetadata_repository.update(id, **kwargs)
+
+    def get_any_dataset(self, dataset_id: int) -> Optional[BaseDataset]:
+        """A dataset of any type by id. ``self.repository`` only sees UVL datasets."""
+        return self.repository.session.get(BaseDataset, dataset_id)
+
+    def update_metadata(self, dataset: BaseDataset, new_values: dict, current_user) -> dict:
+        """Apply the metadata an owner edited and return what changed (#37).
+
+        Only the owner can edit. ``new_values`` maps the editable fields to their new value; fields
+        that are not in it, and football fields on a non-football dataset, are left alone. The result
+        has ``changes``: ``{field: {"old": ..., "new": ...}}``, empty when nothing changed, so that a
+        later feature (minor version, change log) can use it. The DOI, authors and files do not change.
+        """
+        if dataset.user_id != current_user.id:
+            return {"status": "error", "code": 403, "message": "Only the owner can edit this dataset"}
+
+        football = dataset.dataset_type == DatasetType.FOOTBALL.value
+        targets = [(dataset.ds_meta_data, name) for name in EDITABLE_METADATA_FIELDS]
+        if football:
+            targets += [(dataset, name) for name in EDITABLE_FOOTBALL_FIELDS]
+
+        changes = {}
+        try:
+            for owner, name in targets:
+                if name not in new_values:
+                    continue
+                old, new = _plain(getattr(owner, name)), _plain(new_values[name])
+                if old == new:
+                    continue
+                setattr(owner, name, new_values[name] if hasattr(new_values[name], "value") else new)
+                changes[name] = {"old": old, "new": new}
+            if changes:
+                self.repository.session.commit()
+        except ValueError as exc:
+            self.repository.session.rollback()
+            return {"status": "error", "code": 400, "message": str(exc)}
+        except Exception as exc:
+            self.repository.session.rollback()
+            logger.exception("Exception while editing the metadata of dataset %s: %s", dataset.id, exc)
+            return {"status": "error", "code": 500, "message": str(exc)}
+
+        return {"status": "ok", "code": 200, "message": "Metadata updated", "changes": changes}
 
     def save_temp_uvl(self, file, current_user) -> dict:
         """Persist an uploaded UVL file under the current user's temp folder.

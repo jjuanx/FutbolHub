@@ -1,0 +1,94 @@
+{% extends "base_template.html" %}
+
+{% block title %}Edit dataset{% endblock %}
+
+{% block content %}
+
+    <h1 class="h2 mb-3"><b>Edit</b> dataset</h1>
+
+    <p class="text-secondary">
+        You can change the title, description, publication type, publication DOI and tags
+        {% if dataset.dataset_type == 'football' %}and the football metadata{% endif %}.
+        Authors, files and the dataset DOI do not change.
+    </p>
+
+    <form method="POST" action="{{ url_for('dataset.edit_dataset', dataset_id=dataset.id) }}" id="edit_dataset_form">
+        {{ form.hidden_tag() }}
+
+        <div class="row" style="padding-left: 2rem">
+
+            <div class="col-lg-6 col-12 mb-3">
+                {{ form.title.label(class="form-label") }} *
+                {{ form.title(class="form-control") }}
+                {% for error in form.title.errors %}
+                    <span style="color: red;">{{ error }}</span>
+                {% endfor %}
+            </div>
+
+            <div class="col-12 mb-3">
+                {{ form.desc.label(class="form-label") }} *
+                {{ form.desc(rows=4, class="form-control") }}
+                {% for error in form.desc.errors %}
+                    <span style="color: red;">{{ error }}</span>
+                {% endfor %}
+            </div>
+
+            <div class="col-lg-6 col-12 mb-3">
+                {{ form.publication_type.label(class="form-label") }}
+                {{ form.publication_type(class="form-control") }}
+                {% for error in form.publication_type.errors %}
+                    <span style="color: red;">{{ error }}</span>
+                {% endfor %}
+            </div>
+
+            <div class="col-lg-6 col-12 mb-3">
+                {{ form.publication_doi.label(class="form-label") }}
+                {{ form.publication_doi(class="form-control") }}
+                {% for error in form.publication_doi.errors %}
+                    <span style="color: red;">{{ error }}</span>
+                {% endfor %}
+            </div>
+
+            <div class="col-lg-6 col-12 mb-3">
+                {{ form.tags.label(class="form-label") }}
+                {{ form.tags(class="form-control") }}
+                {% for error in form.tags.errors %}
+                    <span style="color: red;">{{ error }}</span>
+                {% endfor %}
+            </div>
+
+            {% if dataset.dataset_type == 'football' %}
+                <div class="col-lg-6 col-12 mb-3">
+                    {{ form.competition.label(class="form-label") }}
+                    {{ form.competition(class="form-control") }}
+                    {% for error in form.competition.errors %}
+                        <span style="color: red;">{{ error }}</span>
+                    {% endfor %}
+                </div>
+
+                <div class="col-lg-6 col-12 mb-3">
+                    {{ form.country.label(class="form-label") }}
+                    {{ form.country(class="form-control") }}
+                    {% for error in form.country.errors %}
+                        <span style="color: red;">{{ error }}</span>
+                    {% endfor %}
+                </div>
+
+                <div class="col-lg-6 col-12 mb-3">
+                    {{ form.data_source.label(class="form-label") }}
+                    {{ form.data_source(class="form-control") }}
+                    {% for error in form.data_source.errors %}
+                        <span style="color: red;">{{ error }}</span>
+                    {% endfor %}
+                </div>
+            {% endif %}
+
+        </div>
+
+        <div style="padding-left: 2rem">
+            {{ form.submit(class="btn btn-primary") }}
+            <a href="{{ url_for('dataset.list_dataset') }}" class="btn btn-outline-secondary">Cancel</a>
+        </div>
+    </form>
+
+{% endblock %}
