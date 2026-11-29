@@ -1,5 +1,15 @@
 # Decisiones del Equipo — FutbolHub
 
+### 29/11/2026 — Conexión configurable del hub con Fakenodo (#29)
+
+- **Propuesta de Manuel:** resolver cliente y enlaces de registro desde
+  `ZENODO_API_URL`. Los ejemplos de desarrollo y el CI apuntan a Fakenodo;
+  producción conserva su valor por defecto y no carga el simulador.
+- **Validación:** subida completa del hub con HTTP local real y sin token,
+  persistencia del DOI y concepto, y enlace local del dataset.
+- **Estado:** pendiente de revisión de Juan María y de incorporar la
+  integración de #27/#28. Véase la [guía de configuración](../fakenodo-config.md).
+
 ### 29/11/2026 — Propuesta de versionado de Fakenodo (#28)
 
 - **Propuesta de Manuel:** separar edición pendiente de metadatos y nuevas

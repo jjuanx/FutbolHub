@@ -11,6 +11,7 @@ from splent_framework.services.BaseService import BaseService
 from app.features.dataset.models import DataSet
 from app.features.featuremodel.models import FeatureModel
 from app.features.zenodo.repositories import ZenodoRepository
+from app.features.zenodo.settings import api_url
 
 logger = logging.getLogger(__name__)
 
@@ -20,15 +21,7 @@ load_dotenv()
 class ZenodoService(BaseService):
 
     def get_zenodo_url(self):
-
-        FLASK_ENV = os.getenv("FLASK_ENV", "development")
-
-        if FLASK_ENV == "production":
-            default_url = "https://zenodo.org/api/deposit/depositions"
-        else:
-            default_url = "https://sandbox.zenodo.org/api/deposit/depositions"
-
-        return os.getenv("ZENODO_API_URL", default_url)
+        return api_url()
 
     def get_zenodo_access_token(self):
         return os.getenv("ZENODO_ACCESS_TOKEN")
