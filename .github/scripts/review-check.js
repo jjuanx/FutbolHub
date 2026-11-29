@@ -1,0 +1,111 @@
+// ----------------------------------------------------------------------------
+// Review check used by CI_issue_closed.yml (acta, sections 5 and 7).
+// The team does not use pull requests: the review of a task is a comment in its
+// issue. An issue may stay closed when its LAST review comment either:
+//
+//   1. approves it: heading "## Revisión de", every checklist item ticked
+//      ("- [x]", none "- [ ]") and a "Resultado" line with "✅ Aprobado" and
+//      without "❌"; or
+//   2. requests changes ("❌ Cambios solicitados", without "✅") and is followed
+//      by a comment of the Responsable with the heading "## Cambios aplicados"
+//      that cites a commit of the repository (#50). No second review is needed
+//      for what the reviewer already commented.
+//
+// In both cases the review must be written by someone who is not the
+// Responsable of the Seguimiento table (assignees only as a fallback).
+//
+// Tests: node --test .github/scripts/review-check.test.js
+// ----------------------------------------------------------------------------
+
+const REVIEW_HEADING = /^##\s+Revisión de/m;
+const APPLIED_HEADING = /^##\s+Cambios aplicados/m;
+const RESULT_LINE = /^\*\*Resultado:\*\*.*$/m;
+const SHA_CANDIDATE = /\b[0-9a-f]{7,40}\b/g;
+// Upper bound of commit lookups per "Cambios aplicados" comment.
+const MAX_SHAS_PER_COMMENT = 10;
+
+const MESSAGES = {
+  noReview:
+    'No hay ningún comentario de revisión (`## Revisión de <rama>`, plantilla en CONTRIBUTING.md).',
+  invalidReview:
+    'La última revisión no cumple los requisitos: todos los puntos marcados (`- [x]`) y `**Resultado:** ✅ Aprobado` (sin `❌`), o bien `**Resultado:** ❌ Cambios solicitados` (sin `✅`), y escrita por alguien distinto del responsable.',
+  noChangesApplied:
+    'La última revisión pide cambios y no hay después un comentario del responsable con el encabezado `## Cambios aplicados` que cite el commit de la corrección (CONTRIBUTING, sección 9).',
+};
+
+const login = (comment) => comment.user.login.toLowerCase();
+
+// Responsable = row of the Seguimiento table; assignees only as fallback
+// (the reviewer may stay assigned while the issue is "En revisión").
+function responsables(issue) {
+  const owner = ((issue.body || '').match(/\*\*Responsable\*\*\s*\|\s*@?([A-Za-z0-9-]+)/) || [])[1];
+  return owner ? [owner.toLowerCase()] : (issue.assignees || []).map((a) => a.login.toLowerCase());
+}
+
+function resultLine(body) {
+  return (body.match(RESULT_LINE) || [''])[0];
+}
+
+function isApproval(comment, owners) {
+  const result = resultLine(comment.body);
+  return (
+    !/- \[ \]/.test(comment.body) &&
+    /- \[x\]/i.test(comment.body) &&
+    result.includes('✅ Aprobado') &&
+    !result.includes('❌') &&
+    !owners.includes(login(comment))
+  );
+}
+
+// A change request may leave items unticked: they are what has to be fixed.
+function isChangeRequest(comment, owners) {
+  const result = resultLine(comment.body);
+  return result.includes('❌ Cambios solicitados') && !result.includes('✅') && !owners.includes(login(comment));
+}
+
+function shaCandidates(body) {
+  return [...new Set(body.match(SHA_CANDIDATE) || [])].slice(0, MAX_SHAS_PER_COMMENT);
+}
+
+/**
+ * Decides whether a closed issue has a registered review.
+ *
+ * @param {object} args
+ * @param {object} args.issue          issue payload (body, assignees)
+ * @param {object[]} args.comments     issue comments in chronological order
+ * @param {(sha: string) => Promise<boolean>} args.commitExists
+ *        whether the repository has a commit with that (short) SHA
+ * @returns {Promise<{ok: boolean, reason?: string, commit?: string, problems: string[]}>}
+ */
+async function checkReview({ issue, comments, commitExists }) {
+  const owners = responsables(issue);
+  const human = comments.filter((c) => c.user.type !== 'Bot');
+  const reviews = human.filter((c) => REVIEW_HEADING.test(c.body));
+
+  if (reviews.length === 0) {
+    return { ok: false, problems: [MESSAGES.noReview] };
+  }
+
+  const last = reviews[reviews.length - 1];
+  if (isApproval(last, owners)) {
+    return { ok: true, reason: 'approved', problems: [] };
+  }
+  if (!isChangeRequest(last, owners)) {
+    return { ok: false, problems: [MESSAGES.invalidReview] };
+  }
+
+  const lastAt = new Date(last.created_at);
+  const applied = human.filter(
+    (c) => new Date(c.created_at) > lastAt && owners.includes(login(c)) && APPLIED_HEADING.test(c.body)
+  );
+  for (const comment of applied) {
+    for (const sha of shaCandidates(comment.body)) {
+      if (await commitExists(sha)) {
+        return { ok: true, reason: 'changes-applied', commit: sha, problems: [] };
+      }
+    }
+  }
+  return { ok: false, problems: [MESSAGES.noChangesApplied] };
+}
+
+module.exports = { checkReview, MESSAGES };
