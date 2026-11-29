@@ -6,8 +6,10 @@
   `features_dev`, reutilizando Docker y las pruebas del proyecto sin un
   contenedor adicional. La API vive bajo `/fakenodo`; el esqueleto expone
   `/fakenodo/health`. Los endpoints de depósitos se desarrollan en la #27.
-- **Estado:** pendiente de revisión de Alejandro y de verificar el arranque
-  en Docker. Véase la [guía de Fakenodo](../fakenodo.md).
+- **Estado:** arranque en Docker y endpoint por nginx verificados el
+  29/11/2026; prueba de integración y estilo correctos. Pendientes la revisión
+  de Alejandro, el CI remoto y la integración. Véase la
+  [guía y evidencia de Fakenodo](../fakenodo.md).
 
 Esta página recoge de forma cronológica todas las decisiones técnicas, arquitectónicas y organizativas adoptadas por el equipo junto con su justificación (Acta Fundacional, sección 4).
 
