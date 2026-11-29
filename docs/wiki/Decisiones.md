@@ -37,7 +37,7 @@ Esta página recoge de forma cronológica todas las decisiones técnicas, arquit
 ### 08/11/2026 — Plataforma de despliegue continuo: Render + MariaDB en filess.io
 - **Decisión:** Desplegar la versión de producción en **Render** usando `docker/images/Dockerfile.render` y una base de datos MariaDB 12 externa en **filess.io**, desactivando el *auto-deploy* de Render para desplegar únicamente desde GitHub Actions (`CD_render.yml`) cuando los tres workflows de CI (`CI_commits.yml`, `CI_lint.yml`, `CI_pytest.yml`) terminen en verde sobre `main`.
 - **Motivo:** Render no requiere mantener un servidor propio, ofrece un plan gratuito suficiente para el proyecto y el repositorio ya cuenta con `Dockerfile.render` preparado. Condicionar el deploy hook al CI garantiza que nunca se publique en producción código que no haya superado las pruebas.
-- **Corregida (29/11/2026):** la base de datos es MariaDB 10.7.4 y no la 12, porque filess.io no ofrece la 12. Ver [MariaDB 10.7.4 en lugar de MariaDB 12](#29112026--mariadb-1074-en-lugar-de-mariadb-12-corrige-el-acta-8) (D-09, issue #51).
+- **Corregida (29/11/2026):** la base de datos es MariaDB 10.7.4 y no la 12, porque filess.io no ofrece la 12. Ver [MariaDB 10.7.4 en lugar de MariaDB 12](#29112026--mariadb-1074-en-lugar-de-mariadb-12-corrige-el-acta-8) (D-10, issue #51).
 
 ---
 
