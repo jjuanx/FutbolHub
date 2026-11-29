@@ -233,3 +233,43 @@ def test_activity_seeder_records_downloads_and_views_for_every_dataset(test_app,
             views = DSViewRecord.query.filter_by(dataset_id=dataset.id).count()
             assert downloads == sum(profile)
             assert views == sum(profile) * VIEWS_PER_DOWNLOAD
+
+
+# ── upload_dataset: concept and version from Zenodo (#33) ───────────────────
+
+
+class _FakeZenodo:
+    """Zenodo/fakenodo double: ``conceptrecid`` comes as a string, like the real API."""
+
+    def create_new_deposition(self, dataset):
+        return {"id": 101, "conceptrecid": "100"}
+
+    def upload_file(self, dataset, deposition_id, feature_model):
+        pass
+
+    def publish_deposition(self, deposition_id):
+        return {}
+
+    def get_deposition(self, deposition_id):
+        return {"id": deposition_id, "doi": "10.5281/zenodo.101", "conceptdoi": "10.5281/zenodo.100"}
+
+
+def test_upload_dataset_stores_the_concept_returned_by_zenodo(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner)
+        service = DataSetService()
+        monkeypatch.setattr(service, "create_from_form", lambda form, current_user: dataset)
+        monkeypatch.setattr(service, "move_feature_models", lambda dataset: None)
+        monkeypatch.setattr("app.features.zenodo.services.ZenodoService", _FakeZenodo)
+
+        result = service.upload_dataset(form=None, current_user=owner)
+
+        assert result["status"] == "ok"
+        meta = DSMetaDataRepository().get_by_id(dataset.ds_meta_data_id)
+        assert meta.deposition_id == 101
+        assert meta.concept_rec_id == 100
+        assert meta.dataset_doi == "10.5281/zenodo.101"
+        assert meta.dataset_concept_doi == "10.5281/zenodo.100"
+        assert meta.version_label() == "v1.0"
