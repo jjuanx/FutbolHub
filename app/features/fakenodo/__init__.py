@@ -1,5 +1,5 @@
 """Development-only simulator for the Zenodo API."""
 
-from flask import Blueprint
+from splent_framework.blueprints.base_blueprint import BaseBlueprint
 
-fakenodo_bp = Blueprint("fakenodo", __name__, url_prefix="/fakenodo")
+fakenodo_bp = BaseBlueprint("fakenodo", __name__, url_prefix="/fakenodo")

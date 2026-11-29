@@ -72,7 +72,35 @@ class DSMetrics(db.Model):
         return f"DSMetrics<models={self.number_of_models}, features={self.number_of_features}>"
 
 
+def validate_version_number(key, value, minimum):
+    """Validate a major or minor version number and return it as an ``int``.
+
+    Raise ``ValueError`` with a clear message when the value is not acceptable.
+    """
+    if value is None or isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{key} must be a whole number, got {value!r}")
+    if value < minimum:
+        raise ValueError(f"{key} must be at least {minimum}, got {value}")
+    return value
+
+
 class DSMetaData(db.Model):
+    """Metadata of a dataset, including its Zenodo/fakenodo deposition and its version (#33).
+
+    Versioning follows Zenodo (#196, #195): every **major** version is its own dataset, with its own
+    deposition, DOI and files, and all the versions of a dataset share the same concept
+    (``concept_rec_id`` and ``dataset_concept_doi``). A **minor** version only changes the metadata,
+    so it updates the same row and keeps the DOI.
+
+    - New major version (#35): a new dataset with ``version_major + 1``, ``version_minor = 0`` and the
+      same concept.
+    - New minor version (#38): ``bump_minor_version()`` on the same row.
+    """
+
+    __table_args__ = (
+        db.UniqueConstraint("concept_rec_id", "version_major", name="uq_ds_meta_data_concept_version_major"),
+    )
+
     id = db.Column(db.Integer, primary_key=True)
     deposition_id = db.Column(db.Integer)
     title = db.Column(db.String(120), nullable=False)
@@ -80,10 +108,40 @@ class DSMetaData(db.Model):
     publication_type = db.Column(SQLAlchemyEnum(PublicationType), nullable=False)
     publication_doi = db.Column(db.String(120))
     dataset_doi = db.Column(db.String(120))
+    concept_rec_id = db.Column(db.Integer)
+    dataset_concept_doi = db.Column(db.String(120))
+    version_major = db.Column(db.Integer, nullable=False, default=1, server_default="1")
+    version_minor = db.Column(db.Integer, nullable=False, default=0, server_default="0")
     tags = db.Column(db.String(120))
     ds_metrics_id = db.Column(db.Integer, db.ForeignKey("ds_metrics.id"))
     ds_metrics = db.relationship("DSMetrics", uselist=False, backref="ds_meta_data", cascade="all, delete")
     authors = db.relationship("Author", backref="ds_meta_data", lazy=True, cascade="all, delete")
+
+    def __init__(self, **kwargs):
+        # Column defaults only apply on INSERT: set them here so a new object already reports v1.0.
+        kwargs.setdefault("version_major", 1)
+        kwargs.setdefault("version_minor", 0)
+        super().__init__(**kwargs)
+
+    @validates("version_major")
+    def _validate_version_major(self, key, value):
+        return validate_version_number(key, value, minimum=1)
+
+    @validates("version_minor")
+    def _validate_version_minor(self, key, value):
+        return validate_version_number(key, value, minimum=0)
+
+    def version_label(self):
+        """Version as shown to users, e.g. ``v1.0``."""
+        return f"v{self.version_major}.{self.version_minor}"
+
+    def bump_minor_version(self):
+        """Metadata-only change (#38): same DOI, next minor version (v1.0 → v1.1)."""
+        self.version_minor += 1
+
+    def next_major_version(self):
+        """Major version of the next version with new files (#35): v1.x → 2."""
+        return self.version_major + 1
 
 
 class BaseDataset(db.Model):
@@ -141,6 +199,23 @@ class BaseDataset(db.Model):
 
         return DataSetService().get_uvlhub_doi(self)
 
+    def get_version(self):
+        return self.ds_meta_data.version_label()
+
+    def versions(self):
+        """Every version of this dataset (this one included), oldest first.
+
+        A dataset without a concept (not published in Zenodo/fakenodo yet) is its only version.
+        """
+        if self.ds_meta_data.concept_rec_id is None:
+            return [self]
+        from app.features.dataset.repositories import BaseDatasetRepository
+
+        return BaseDatasetRepository().get_versions(self.ds_meta_data.concept_rec_id)
+
+    def is_latest_version(self):
+        return self.versions()[-1].id == self.id
+
     def to_dict(self):
         files = self.files()
         return {
@@ -154,6 +229,8 @@ class BaseDataset(db.Model):
             "publication_type": self.get_cleaned_publication_type(),
             "publication_doi": self.ds_meta_data.publication_doi,
             "dataset_doi": self.ds_meta_data.dataset_doi,
+            "dataset_concept_doi": self.ds_meta_data.dataset_concept_doi,
+            "version": self.get_version(),
             "tags": self.ds_meta_data.tags.split(",") if self.ds_meta_data.tags else [],
             "url": self.get_uvlhub_doi(),
             "download": f'{request.host_url.rstrip("/")}/dataset/download/{self.id}',

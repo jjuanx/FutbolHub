@@ -11,6 +11,19 @@
 - **Revisión:** pendiente de Alejandro. Detalles en la
   [documentación de la API](../fakenodo-api.md).
 
+### 29/11/2026 — Propuesta de implementación de Fakenodo (#26)
+
+- **Propuesta de Manuel:** implementar Fakenodo como feature de Flask solo en
+  `features_dev`, reutilizando Docker y las pruebas del proyecto sin un
+  contenedor adicional. La API vive bajo `/fakenodo`; el esqueleto expone
+  `/fakenodo/health`. Los endpoints de depósitos se desarrollan en la #27.
+- **Estado:** arranque en Docker y endpoint por nginx verificados el
+  29/11/2026; prueba de integración y estilo correctos. Revisión aprobada por
+  Juan María y CI de la rama en verde, según su
+  [comentario en la #26](https://github.com/jjuanx/FutbolHub/issues/26#issuecomment-7258031139).
+  Integrado en `trunk` el 29/11/2026. Véase la
+  [guía y evidencia de Fakenodo](../fakenodo.md).
+
 Esta página recoge de forma cronológica todas las decisiones técnicas, arquitectónicas y organizativas adoptadas por el equipo junto con su justificación (Acta Fundacional, sección 4).
 
 ---

@@ -66,10 +66,11 @@ bytes, publicación 202, consulta del DOI 200 y borrado de borrador 204.
 
 ## Dependencias y alcance
 
-Se reutiliza el esqueleto de la #26, pendiente de revisión e integración.
-La rama #27 parte de `trunk` e incluye ese código para poder probarse de forma
-independiente; cuando se integre la #26, el diff debe revisarse contra el
-`trunk` actualizado. No se modifica la rama #26.
+Se reutiliza el esqueleto de la #26, aprobado e integrado en `trunk` el
+29/11/2026. La rama #27 incorpora ese `trunk` y los cambios de la #33 mediante
+merge, conservando la documentación de la revisión y las evidencias de la
+#26. Se utiliza `BaseBlueprint`, siguiendo la sugerencia de su revisor y el
+patrón de las demás features. La #27 sigue pendiente de su propia revisión.
 
 La edición de metadatos y nuevas versiones pertenecen a la #28. El cambio
 de `ZENODO_API_URL` y enlaces de interfaz pertenece a la #29: esta tarea no
