@@ -135,6 +135,33 @@ def test_upload_page_offers_the_dataset_metadata_form():
         close_driver(driver)
 
 
+def test_upload_page_switches_to_the_football_form_with_a_csv_dropzone():
+    driver = initialize_driver()
+    try:
+        host = get_host_for_selenium_testing()
+        log_in(driver, host, "user1@example.com")
+        driver.get(f"{host}/dataset/upload")
+
+        selector = WebDriverWait(driver, 15).until(EC.presence_of_element_located((By.ID, "dataset_type_select")))
+        assert driver.find_element(By.ID, "uvl_section").is_displayed()
+        assert not driver.find_element(By.ID, "football_section").is_displayed()
+
+        Select(selector).select_by_value("football")
+
+        assert driver.find_element(By.ID, "dataset_type").get_attribute("value") == "football"
+        assert not driver.find_element(By.ID, "uvl_section").is_displayed()
+        for name in ("competition", "country", "season", "number_of_teams", "data_source"):
+            assert driver.find_element(By.NAME, name).is_displayed()
+
+        dropzone = driver.find_element(By.ID, "csvDropzone")
+        assert dropzone.get_attribute("action").endswith("/dataset/file/upload")
+
+        # Nothing is uploaded: the button stays hidden until a valid CSV is dropped in.
+        assert not driver.find_element(By.ID, "upload_dataset").is_displayed()
+    finally:
+        close_driver(driver)
+
+
 def test_dataset_page_shows_the_metadata_and_uvl_files_behind_its_doi():
     driver = initialize_driver()
     try:

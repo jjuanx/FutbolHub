@@ -132,6 +132,24 @@ var currentId = 0;
             upload_error.style.display = 'block';
         }
 
+        // Shows what the server answered: one line per CSV problem (file and row) when it lists them,
+        // the per-field messages of the form, or the plain message.
+        function write_upload_errors(data) {
+            if (Array.isArray(data.errors) && data.errors.length > 0) {
+                write_upload_error(data.message);
+                data.errors.forEach(function (e) {
+                    let where = e.file + ', row ' + e.row + (e.column ? ', column ' + e.column : '');
+                    write_upload_error(where + ': ' + e.message);
+                });
+            } else if (data.message && typeof data.message === 'object') {
+                Object.keys(data.message).forEach(function (field) {
+                    write_upload_error(field + ': ' + data.message[field]);
+                });
+            } else {
+                write_upload_error(data.message);
+            }
+        }
+
         window.onload = function () {
 
             // Everything below wires the upload form, which only exists on
@@ -152,7 +170,7 @@ var currentId = 0;
                     // process data form
                     const formData = {};
 
-                    ["basic_info_form", "uploaded_models_form"].forEach((formId) => {
+                    ["basic_info_form", "uploaded_models_form", "football_form"].forEach((formId) => {
                         const form = document.getElementById(formId);
                         const inputs = form.querySelectorAll('input, select, textarea');
                         inputs.forEach(input => {
@@ -221,7 +239,7 @@ var currentId = 0;
                                         console.error('Error: ' + data.message);
                                         hide_loading();
 
-                                        write_upload_error(data.message);
+                                        write_upload_errors(data);
 
                                     });
                                 }

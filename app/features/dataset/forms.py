@@ -1,6 +1,6 @@
 from flask_wtf import FlaskForm
 from wtforms import FieldList, FormField, SelectField, StringField, SubmitField, TextAreaField
-from wtforms.validators import URL, DataRequired, Optional
+from wtforms.validators import URL, DataRequired, Length, Optional
 
 from app.features.dataset.models import PublicationType
 
@@ -94,3 +94,33 @@ class DataSetForm(FlaskForm):
 
     def get_feature_models(self):
         return [fm.get_feature_model() for fm in self.feature_models]
+
+
+class ResultsFileForm(FlaskForm):
+    filename = StringField("CSV filename", validators=[DataRequired()])
+
+    class Meta:
+        csrf = False  # disable CSRF because is subform
+
+
+class FootballDataSetForm(FlaskForm):
+    """Metadata of a football dataset: one season of a competition, in one or more results CSV files (#18)."""
+
+    title = StringField("Title", validators=[DataRequired()])
+    desc = TextAreaField("Description", validators=[DataRequired()])
+    competition = StringField("Competition", validators=[DataRequired(), Length(max=120)])
+    country = StringField("Country", validators=[DataRequired(), Length(max=120)])
+    season = StringField("Season (e.g. 2024-25)", validators=[DataRequired(), Length(max=9)])
+    number_of_teams = StringField("Number of teams", validators=[DataRequired()])
+    data_source = StringField("Source of the data", validators=[DataRequired(), Length(max=255)])
+    tags = StringField("Tags (separated by commas)")
+    authors = FieldList(FormField(AuthorForm))
+    results_files = FieldList(FormField(ResultsFileForm), min_entries=1)
+
+    submit = SubmitField("Submit")
+
+    def get_dsmetadata(self):
+        return {"title": self.title.data, "description": self.desc.data, "tags": self.tags.data}
+
+    def get_authors(self):
+        return [author.get_author() for author in self.authors]

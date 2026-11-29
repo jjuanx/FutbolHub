@@ -231,3 +231,89 @@ def test_api_returns_a_single_dataset_or_404(test_client):
     missing = test_client.get(f"/api/v1/datasets/{dataset_id + 999}")
     assert missing.status_code == 404
     assert missing.get_json()["message"] == "DataSet not found"
+
+
+# --------------------------------------------------------------------------
+# Football upload (#18)
+# --------------------------------------------------------------------------
+
+CSV_HEADER = "jornada,fecha,local,visitante,goles_local,goles_visitante"
+
+
+def _post_csv(test_client, content, filename="ida.csv"):
+    return test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(content.encode("utf-8")), filename)},
+        content_type="multipart/form-data",
+    )
+
+
+def test_temp_csv_file_can_be_uploaded_and_then_deleted(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+
+    upload = _post_csv(test_client, f"{CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,1,1\n")
+    assert upload.status_code == 200
+    assert upload.get_json()["filename"] == "ida.csv"
+
+    deleted = test_client.post("/dataset/file/delete", json={"file": "ida.csv"})
+    assert deleted.status_code == 200
+
+
+def test_temp_csv_file_with_errors_is_rejected_and_lists_them(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+
+    response = _post_csv(test_client, f"{CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,x,1\n", filename="roto.csv")
+
+    assert response.status_code == 400
+    errors = response.get_json()["errors"]
+    assert errors[0]["row"] == 2
+    assert "message" in errors[0]
+
+
+def test_upload_football_dataset_rejects_a_form_that_fails_validation(test_client):
+    _signup(test_client)
+
+    response = test_client.post("/dataset/upload", data={"dataset_type": "football", "title": ""})
+
+    assert response.status_code == 400
+    errors = response.get_json()["message"]
+    for field in ("title", "competition", "country", "season", "number_of_teams", "data_source"):
+        assert field in errors
+
+
+def test_upload_football_dataset_rejects_a_missing_csv_file(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+
+    response = test_client.post(
+        "/dataset/upload",
+        data={
+            "dataset_type": "football",
+            "title": "LaLiga 2024-25",
+            "desc": "Resultados",
+            "competition": "LaLiga",
+            "country": "España",
+            "season": "2024-25",
+            "number_of_teams": "20",
+            "data_source": "openfootball",
+            "results_files-0-filename": "no-existe.csv",
+        },
+    )
+
+    assert response.status_code == 400
+    assert "no longer exist" in response.get_json()["message"]
+
+
+def test_upload_page_offers_both_dataset_types_and_a_csv_dropzone(test_client):
+    _signup(test_client)
+
+    response = test_client.get("/dataset/upload")
+
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert 'value="football"' in html
+    assert 'name="dataset_type"' in html
+    assert "csvDropzone" in html
+    assert "acceptedFiles: '.csv'" in html

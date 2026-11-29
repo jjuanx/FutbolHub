@@ -7,6 +7,16 @@
     <h1 class="h2 mb-3"><b>Upload</b> dataset</h1>
 
     <div class="row">
+        <div class="col-lg-4 col-md-6 col-12 mb-3">
+            <label class="form-label" for="dataset_type_select">Dataset type</label>
+            <select class="form-control" id="dataset_type_select">
+                <option value="uvl" selected>UVL models</option>
+                <option value="football">Football results (CSV)</option>
+            </select>
+        </div>
+    </div>
+
+    <div class="row">
         <div class="col-12 mb-3">
             <div class="alert alert-warning" role="alert" id="test_zenodo_connection_error" style="display: none">
                 <div class="alert-message">
@@ -39,6 +49,7 @@
             <div id="basic_info_form">
 
                 {{ form.hidden_tag() }}
+                <input type="hidden" id="dataset_type" name="dataset_type" value="uvl">
 
                 <div class="row">
 
@@ -213,6 +224,8 @@
         </div>
 
         <div class="col-xl-6 col-lg-12 col-md-12 col-sm-12">
+
+            <div id="uvl_section">
 
             <h1 class="h3 mb-3 mt-2">UVL models</h1>
 
@@ -446,8 +459,145 @@
                 </script>
 
             </div>
-        </div>
+            </div>
 
+            <div id="football_section" style="display: none">
+
+            <h1 class="h3 mb-3 mt-2">Football results</h1>
+
+            <div id="football_form" style="padding-left: 2rem">
+
+                <div class="row">
+                    <div class="col-lg-6 col-12 mb-3">
+                        <label class="form-label" for="competition">Competition *</label>
+                        <input type="text" class="form-control" id="competition" name="competition" maxlength="120">
+                    </div>
+                    <div class="col-lg-6 col-12 mb-3">
+                        <label class="form-label" for="country">Country *</label>
+                        <input type="text" class="form-control" id="country" name="country" maxlength="120">
+                    </div>
+                    <div class="col-lg-4 col-12 mb-3">
+                        <label class="form-label" for="season">Season (e.g. 2024-25) *</label>
+                        <input type="text" class="form-control" id="season" name="season" maxlength="9">
+                    </div>
+                    <div class="col-lg-4 col-12 mb-3">
+                        <label class="form-label" for="number_of_teams">Number of teams *</label>
+                        <input type="number" min="2" class="form-control" id="number_of_teams" name="number_of_teams">
+                    </div>
+                    <div class="col-lg-4 col-12 mb-3">
+                        <label class="form-label" for="data_source">Source of the data *</label>
+                        <input type="text" class="form-control" id="data_source" name="data_source" maxlength="255">
+                    </div>
+                </div>
+
+                <p class="text-muted mb-2">
+                    CSV columns: <code>jornada,fecha,local,visitante,goles_local,goles_visitante</code>.
+                    Each file is checked when you upload it, and all of them again together with the season.
+                </p>
+
+                <form action="{{ url_for('dataset.upload') }}" class="dropzone" id="csvDropzone">
+                    <div id="csv-dropzone-text"></div>
+                </form>
+
+                <div class="text-danger mt-2" id="csv-alerts" style="display: none"></div>
+
+                <ul class="mt-2" id="csv-file-list"></ul>
+
+                <script>
+                    Dropzone.options.csvDropzone = {
+                        url: "/dataset/file/upload",
+                        paramName: 'file',
+                        maxFilesize: 10,
+                        acceptedFiles: '.csv',
+                        init: function () {
+                            let csvList = document.getElementById('csv-file-list');
+                            let csvAlerts = document.getElementById('csv-alerts');
+
+                            function showCsvError(title, details) {
+                                let block = document.createElement('div');
+                                let head = document.createElement('p');
+                                head.className = 'mb-0';
+                                head.textContent = title;
+                                block.appendChild(head);
+                                details.forEach(function (detail) {
+                                    let line = document.createElement('p');
+                                    line.className = 'mb-0 ms-3';
+                                    line.textContent = detail;
+                                    block.appendChild(line);
+                                });
+                                csvAlerts.appendChild(block);
+                                csvAlerts.style.display = 'block';
+                            }
+
+                            this.on('addedfile', function (file) {
+                                csvAlerts.innerHTML = '';
+                                csvAlerts.style.display = 'none';
+                                if (file.name.split('.').pop().toLowerCase() !== 'csv') {
+                                    this.removeFile(file);
+                                    showCsvError('Invalid file extension: ' + file.name, []);
+                                }
+                            });
+
+                            this.on('success', function (file, response) {
+                                let dz = this;
+                                show_upload_dataset();
+
+                                let listItem = document.createElement('li');
+                                let name = document.createElement('h4');
+                                name.textContent = response.filename;
+                                listItem.appendChild(name);
+
+                                let hidden = document.createElement('input');
+                                hidden.type = 'hidden';
+                                hidden.name = 'results_files-' + generateIncrementalId() + '-filename';
+                                hidden.value = response.filename;
+                                listItem.appendChild(hidden);
+
+                                let removeButton = document.createElement('button');
+                                removeButton.type = 'button';
+                                removeButton.textContent = 'Delete file';
+                                removeButton.classList.add('btn', 'btn-outline-danger', 'btn-sm');
+                                removeButton.addEventListener('click', function () {
+                                    csvList.removeChild(listItem);
+                                    dz.removeFile(file);
+
+                                    let xhr = new XMLHttpRequest();
+                                    xhr.open('POST', '/dataset/file/delete', true);
+                                    xhr.setRequestHeader('Content-Type', 'application/json');
+                                    xhr.onload = function () {
+                                        if (csvList.children.length === 0) {
+                                            document.getElementById('upload_dataset').style.display = 'none';
+                                            clean_upload_errors();
+                                        }
+                                    };
+                                    xhr.send(JSON.stringify({file: response.filename}));
+                                });
+                                listItem.appendChild(removeButton);
+                                csvList.appendChild(listItem);
+                            });
+
+                            this.on('error', function (file, response) {
+                                let details = [];
+                                if (response && Array.isArray(response.errors)) {
+                                    response.errors.forEach(function (e) {
+                                        details.push('Row ' + e.row + (e.column ? ', column ' + e.column : '') + ': ' + e.message);
+                                    });
+                                } else if (response && response.message) {
+                                    details.push(response.message);
+                                } else if (typeof response === 'string') {
+                                    details.push(response);
+                                }
+                                showCsvError('CSV not valid: ' + file.name, details);
+                                this.removeFile(file);
+                            });
+                        }
+                    };
+                </script>
+
+            </div>
+
+            </div>
+        </div>
     </div>
 
     <div class="row" id="upload_dataset" style="display: none">
@@ -463,8 +613,10 @@
                 <label class="form-check">
                     <input id="agreeCheckbox" class="form-check-input" type="checkbox" value="">
                     <span class="form-check-label" style="font-size: 15px">
-                                I agree to have my feature models automatically uploaded to Zenodo and made available to the public according to the <a
-                            href="https://en.wikipedia.org/wiki/Open_science" target="_blank">Open Science</a> manifesto
+                                <span id="agree_text_uvl">I agree to have my feature models automatically uploaded to Zenodo and made available to the public according to the <a
+                            href="https://en.wikipedia.org/wiki/Open_science" target="_blank">Open Science</a> manifesto</span>
+                                <span id="agree_text_football" style="display: none">I agree to have my results files made available to the public according to the <a
+                            href="https://en.wikipedia.org/wiki/Open_science" target="_blank">Open Science</a> manifesto</span>
                             </span>
                 </label>
 
@@ -527,4 +679,17 @@
 {% endblock %}
 
 {% block scripts %}
+<script>
+    document.getElementById('dataset_type_select').addEventListener('change', function () {
+        let football = this.value === 'football';
+        document.getElementById('dataset_type').value = this.value;
+        document.getElementById('uvl_section').style.display = football ? 'none' : 'block';
+        document.getElementById('football_section').style.display = football ? 'block' : 'none';
+        document.getElementById('agree_text_uvl').style.display = football ? 'none' : 'inline';
+        document.getElementById('agree_text_football').style.display = football ? 'inline' : 'none';
+        let uploaded = document.getElementById(football ? 'csv-file-list' : 'file-list').children.length;
+        document.getElementById('upload_dataset').style.display = uploaded > 0 ? 'block' : 'none';
+        clean_upload_errors();
+    });
+</script>
 {% endblock %}

@@ -9,7 +9,16 @@ from flask import request
 from splent_framework.services.BaseService import BaseService
 
 from app.features.auth.services import AuthenticationService
-from app.features.dataset.models import DataSet, DSMetaData, DSViewRecord
+from app.features.dataset.csv_validator import validate_results_csv, validate_results_files
+from app.features.dataset.models import (
+    Author,
+    DataSet,
+    DSMetaData,
+    DSMetrics,
+    DSViewRecord,
+    FootballDataSet,
+    PublicationType,
+)
 from app.features.dataset.repositories import (
     AuthorRepository,
     DataSetRepository,
@@ -19,11 +28,13 @@ from app.features.dataset.repositories import (
     DSViewRecordRepository,
 )
 from app.features.featuremodel.repositories import FeatureModelRepository, FMMetaDataRepository
+from app.features.hubfile.models import Hubfile
 from app.features.hubfile.repositories import (
     HubfileDownloadRecordRepository,
     HubfileRepository,
     HubfileViewRecordRepository,
 )
+from app.features.resultsfile.models import ResultsFile
 
 logger = logging.getLogger(__name__)
 
@@ -166,6 +177,138 @@ class DataSetService(BaseService):
             "message": "UVL uploaded and validated successfully",
             "filename": filename,
         }
+
+    def save_temp_csv(self, file, current_user) -> dict:
+        """Validate an uploaded results CSV and keep it under the current user's temp folder (#18).
+
+        The file is validated on its own, without a season, because the season is only known when the
+        metadata form is sent; the dates and the files as a whole are checked again in
+        ``upload_football_dataset``. An invalid file is not kept: the result carries ``errors``, one
+        entry per problem with its row (and column when it applies), for the Dropzone to show.
+        """
+        filename = os.path.basename(file.filename or "") if file else ""
+        if not filename.lower().endswith(".csv"):
+            return {"status": "error", "code": 400, "message": "No valid file"}
+
+        content = file.read()
+        validation = validate_results_csv(content)
+        if not validation.is_valid:
+            return {
+                "status": "error",
+                "code": 400,
+                "message": "The CSV file is not valid",
+                "errors": [
+                    {"row": error.row, "column": error.column, "message": error.message}
+                    for error in validation.detailed_errors
+                ],
+            }
+
+        temp_folder = current_user.temp_folder()
+        os.makedirs(temp_folder, exist_ok=True)
+
+        base, ext = os.path.splitext(filename)
+        candidate, i = filename, 0
+        while os.path.exists(os.path.join(temp_folder, candidate)):
+            i += 1
+            candidate = f"{base} ({i}){ext}"
+
+        try:
+            with open(os.path.join(temp_folder, candidate), "wb") as target:
+                target.write(content)
+        except OSError as exc:
+            return {"status": "error", "code": 500, "message": str(exc)}
+
+        return {
+            "status": "ok",
+            "code": 200,
+            "message": "CSV uploaded and validated successfully",
+            "filename": candidate,
+        }
+
+    def upload_football_dataset(self, form, current_user) -> dict:
+        """Create a football dataset from the CSV files in the user's temp folder (#18).
+
+        The files are validated together with the season of the form. Every error carries its file and
+        row, so the user can fix it. The metrics (matches and teams) are computed from the files, and the
+        number of teams of the form must agree with them. Returns the same kind of result dict as
+        ``upload_dataset``. Nothing is sent to Zenodo yet: that is the synchronization of #24.
+        """
+        temp_folder = current_user.temp_folder()
+        filenames = [entry.filename.data for entry in form.results_files]
+        if any(
+            os.path.basename(name) != name or not os.path.isfile(os.path.join(temp_folder, name)) for name in filenames
+        ):
+            return {"status": "error", "code": 400, "message": "Some of the uploaded files no longer exist"}
+
+        validation = validate_results_files(
+            [(name, os.path.join(temp_folder, name)) for name in filenames], season=form.season.data
+        )
+        if not validation.is_valid:
+            return {
+                "status": "error",
+                "code": 400,
+                "message": "The CSV files are not valid",
+                "errors": [error.to_dict() for error in validation.errors],
+            }
+
+        teams = len(validation.teams)
+        if str(form.number_of_teams.data).strip() != str(teams):
+            return {
+                "status": "error",
+                "code": 400,
+                "message": f"You declared {form.number_of_teams.data} teams, but the files contain {teams}",
+            }
+
+        main_author = {
+            "name": f"{current_user.profile.surname}, {current_user.profile.name}",
+            "affiliation": current_user.profile.affiliation,
+            "orcid": current_user.profile.orcid,
+        }
+        try:
+            results_files = []
+            for name in filenames:
+                checksum, size = calculate_checksum_and_size(os.path.join(temp_folder, name))
+                results_files.append(
+                    ResultsFile(
+                        number_of_matches=len(validation.files[name].matches),
+                        files=[Hubfile(name=name, checksum=checksum, size=size)],
+                    )
+                )
+            dsmetadata = DSMetaData(
+                publication_type=PublicationType.OTHER,
+                ds_metrics=DSMetrics(number_of_matches=len(validation.matches), number_of_teams=teams),
+                authors=[Author(**data) for data in [main_author] + form.get_authors()],
+                **form.get_dsmetadata(),
+            )
+            dataset = FootballDataSet(
+                user_id=current_user.id,
+                ds_meta_data=dsmetadata,
+                competition=form.competition.data,
+                country=form.country.data,
+                season=form.season.data,
+                number_of_teams=teams,
+                data_source=form.data_source.data,
+                results_files=results_files,
+            )
+            self.repository.session.add(dataset)
+            self.repository.session.commit()
+        except ValueError as exc:
+            self.repository.session.rollback()
+            return {"status": "error", "code": 400, "message": str(exc)}
+        except Exception as exc:
+            self.repository.session.rollback()
+            logger.exception("Exception while creating the football dataset: %s", exc)
+            return {"status": "error", "code": 500, "message": str(exc)}
+
+        dest_dir = os.path.join(
+            os.getenv("WORKING_DIR", ""), "uploads", f"user_{current_user.id}", f"dataset_{dataset.id}"
+        )
+        os.makedirs(dest_dir, exist_ok=True)
+        for name in filenames:
+            shutil.move(os.path.join(temp_folder, name), dest_dir)
+        shutil.rmtree(temp_folder, ignore_errors=True)
+
+        return {"status": "ok", "code": 200, "message": "Everything works!", "dataset_id": dataset.id}
 
     def delete_temp_file(self, filename: str, current_user) -> dict:
         """Remove a previously-uploaded UVL from the user's temp folder."""
