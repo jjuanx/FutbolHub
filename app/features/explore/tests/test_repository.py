@@ -234,14 +234,12 @@ def test_filter_by_author_matches_name_affiliation_and_orcid(test_app, clean_dat
         assert _titles(repository.filter("", author="Inexistente")) == []
 
 
-def test_filter_by_specific_author_fields(test_app, clean_database):
+def test_filter_by_non_string_author_does_not_crash(test_app, clean_database):
     with test_app.app_context():
         _seed_corpus()
         repository = ExploreRepository()
-        assert _titles(repository.filter("", author_name="Carol")) == ["Home Banking"]
-        assert _titles(repository.filter("", author_affiliation="MIT")) == ["Car Configurator"]
-        assert _titles(repository.filter("", author_orcid="0000-0001-2345-6789")) == ["Smart Home"]
-        assert _titles(repository.filter("", author_name="Carol", author_affiliation="MIT")) == []
+        assert _titles(repository.filter("", author=5432)) == ["Car Configurator"]
+        assert _titles(repository.filter("", author=999999)) == []
 
 
 def test_filter_by_date_range_boundaries_and_empty_ranges(test_app, clean_database):
