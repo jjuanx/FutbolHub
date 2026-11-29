@@ -14,6 +14,9 @@ Todos los ficheros tienen las mismas columnas, las de la sección 2 del acta
 fundacional. LaLiga 2024-25 está repartida a propósito en dos ficheros (jornadas
 1-19 y 20-38) para probar un dataset con varios CSV, la opción C de la #15.
 
+`rosemary db:seed` los carga como datasets de fútbol
+(`app/features/resultsfile/seeders.py`).
+
 ## Fuente
 
 - [openfootball/football.json](https://github.com/openfootball/football.json),
