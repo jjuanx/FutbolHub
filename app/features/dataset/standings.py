@@ -165,6 +165,9 @@ def _resolve_dataset_csv_paths(dataset: Any) -> list[Path]:
     file_objs: list[Any] = []
     if hasattr(dataset, "files") and callable(dataset.files):
         file_objs.extend(dataset.files() or [])
+    elif hasattr(dataset, "results_files"):
+        for rf in getattr(dataset, "results_files") or []:
+            file_objs.extend(getattr(rf, "files", None) or [rf])
     elif hasattr(dataset, "result_files"):
         file_objs.extend(getattr(dataset, "result_files") or [])
     elif hasattr(dataset, "csv_files"):
@@ -220,8 +223,13 @@ def extract_matches_from_sources(
             raise ValueError(f"CSV inválido: {'; '.join(validation.errors)}")
         return list(validation.matches)
 
-    # Objeto de modelo DataSet / FootballDataset
-    if hasattr(sources, "files") or hasattr(sources, "feature_models") or hasattr(sources, "result_files"):
+    # Objeto de modelo DataSet / FootballDataSet (#16)
+    if (
+        hasattr(sources, "files")
+        or hasattr(sources, "results_files")
+        or hasattr(sources, "feature_models")
+        or hasattr(sources, "result_files")
+    ):
         if hasattr(sources, "matches") and getattr(sources, "matches"):
             raw_matches = getattr(sources, "matches")
             if callable(raw_matches):

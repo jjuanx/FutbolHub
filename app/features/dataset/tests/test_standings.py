@@ -17,6 +17,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.features.dataset.csv_validator import MatchRecord, validate_results_csv
+from app.features.dataset.models import FootballDataSet
 from app.features.dataset.services import DataSetService
 from app.features.dataset.standings import (
     StandingsService,
@@ -24,6 +25,8 @@ from app.features.dataset.standings import (
     calculate_standings,
     extract_matches_from_sources,
 )
+from app.features.hubfile.models import Hubfile
+from app.features.resultsfile.models import ResultsFile
 
 pytestmark = pytest.mark.unit
 
@@ -304,6 +307,57 @@ def test_funciona_con_instancia_dataset_y_multiples_hubfiles(tmp_path, monkeypat
     assert [r.points for r in standings] == [4, 1]
     assert standings[0].goals_for == 5
     assert standings[0].goals_against == 2
+
+
+def test_funciona_con_modelo_football_dataset_y_results_files_de_issue_16(tmp_path, monkeypatch):
+    """Verifica la integración directa con FootballDataSet, ResultsFile y Hubfile (#16)."""
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    dataset_dir = tmp_path / "uploads" / "user_3" / "dataset_10"
+    dataset_dir.mkdir(parents=True)
+
+    (dataset_dir / "jornada1.csv").write_text(
+        "jornada,fecha,local,visitante,goles_local,goles_visitante\n"
+        "1,2024-08-15,Sevilla FC,Real Betis,2,1\n"
+        "1,2024-08-16,Real Madrid,FC Barcelona,1,1\n",
+        encoding="utf-8",
+    )
+    (dataset_dir / "jornada2.csv").write_text(
+        "jornada,fecha,local,visitante,goles_local,goles_visitante\n"
+        "2,2024-08-22,FC Barcelona,Sevilla FC,0,1\n"
+        "2,2024-08-23,Real Betis,Real Madrid,0,2\n",
+        encoding="utf-8",
+    )
+
+    rf1 = ResultsFile(number_of_matches=2)
+    rf1.files.append(Hubfile(name="jornada1.csv", checksum="abc123", size=120))
+    rf2 = ResultsFile(number_of_matches=2)
+    rf2.files.append(Hubfile(name="jornada2.csv", checksum="def456", size=120))
+
+    football_ds = FootballDataSet(
+        id=10,
+        user_id=3,
+        competition="LaLiga",
+        country="España",
+        season="2024-25",
+        number_of_teams=4,
+        data_source="https://www.laliga.com",
+    )
+    football_ds.results_files.extend([rf1, rf2])
+
+    standings = DataSetService().get_standings(football_ds)
+
+    # Sevilla FC: 2 victorias -> 6 pts (GF=3, GC=1, DG=+2)
+    # Real Madrid: 1 victoria, 1 empate -> 4 pts (GF=3, GC=1, DG=+2)
+    # FC Barcelona: 1 empate, 1 derrota -> 1 pt (GF=1, GC=2, DG=-1)
+    # Real Betis: 2 derrotas -> 0 pts (GF=1, GC=4, DG=-3)
+    assert [r.team for r in standings] == [
+        "Sevilla FC",
+        "Real Madrid",
+        "FC Barcelona",
+        "Real Betis",
+    ]
+    assert [r.points for r in standings] == [6, 4, 1, 0]
+    assert all(r.played == 2 for r in standings)
 
 
 def test_standings_service_busqueda_por_equipo_y_diccionarios():
