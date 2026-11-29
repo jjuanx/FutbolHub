@@ -383,6 +383,7 @@ def test_team_filter_and_combinations_with_domain_filters(test_app, clean_databa
             competition="LaLiga",
             season="2024-25",
             country="España",
+            created_at=datetime(2024, 6, 1),
             base_upload_dir=tmp_path,
             csv_content=(
                 "jornada,fecha,local,visitante,goles_local,goles_visitante\n"
@@ -395,6 +396,7 @@ def test_team_filter_and_combinations_with_domain_filters(test_app, clean_databa
             competition="LaLiga",
             season="2023-24",
             country="España",
+            created_at=datetime(2024, 6, 2),
             base_upload_dir=tmp_path,
             csv_content=(
                 "jornada,fecha,local,visitante,goles_local,goles_visitante\n"
