@@ -317,3 +317,38 @@ def test_upload_page_offers_both_dataset_types_and_a_csv_dropzone(test_client):
     assert 'name="dataset_type"' in html
     assert "csvDropzone" in html
     assert "acceptedFiles: '.csv'" in html
+
+
+def test_a_new_football_dataset_shows_up_in_my_datasets_and_can_be_downloaded(test_client, monkeypatch, tmp_path):
+    from app import db
+    from app.features.dataset.models import FootballDataSet
+
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        meta = DSMetaDataRepository().create(
+            title="LaLiga 2024-25 results", description="Resultados", publication_type=PublicationType.OTHER
+        )
+        football = FootballDataSet(
+            user_id=user_id,
+            ds_meta_data_id=meta.id,
+            competition="LaLiga",
+            country="España",
+            season="2024-25",
+            number_of_teams=20,
+            data_source="openfootball",
+        )
+        db.session.add(football)
+        db.session.commit()
+        dataset_id = football.id
+    folder = tmp_path / "uploads" / f"user_{user_id}" / f"dataset_{dataset_id}"
+    folder.mkdir(parents=True)
+    (folder / "ida.csv").write_text("jornada,fecha,local,visitante,goles_local,goles_visitante\n", encoding="utf-8")
+
+    listing = test_client.get("/dataset/list")
+    assert listing.status_code == 200
+    assert "LaLiga 2024-25 results" in listing.get_data(as_text=True)
+
+    download = test_client.get(f"/dataset/download/{dataset_id}")
+    assert download.status_code == 200
+    assert download.mimetype == "application/zip"

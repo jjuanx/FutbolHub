@@ -5,13 +5,14 @@ import shutil
 import uuid
 from typing import Optional
 
-from flask import request
+from flask import abort, request
 from splent_framework.services.BaseService import BaseService
 
 from app.features.auth.services import AuthenticationService
 from app.features.dataset.csv_validator import validate_results_csv, validate_results_files
 from app.features.dataset.models import (
     Author,
+    BaseDataset,
     DataSet,
     DSMetaData,
     DSMetrics,
@@ -72,6 +73,13 @@ class DataSetService(BaseService):
         for feature_model in dataset.feature_models:
             uvl_filename = feature_model.fm_meta_data.uvl_filename
             shutil.move(os.path.join(source_dir, uvl_filename), dest_dir)
+
+    def get_or_404(self, id):
+        """A dataset of any type by id, or a 404. The model of this service only sees UVL datasets."""
+        dataset = BaseDataset.query.get(id)
+        if dataset is None:
+            abort(404)
+        return dataset
 
     def get_synchronized(self, current_user_id: int) -> DataSet:
         return self.repository.get_synchronized(current_user_id)

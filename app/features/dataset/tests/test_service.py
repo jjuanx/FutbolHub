@@ -10,6 +10,7 @@ from zipfile import ZipFile
 import pytest
 from werkzeug.datastructures import FileStorage
 
+from app import db
 from app.features.auth.repositories import UserRepository
 from app.features.dataset.models import FootballDataSet, PublicationType
 from app.features.dataset.repositories import AuthorRepository, DataSetRepository, DSMetaDataRepository
@@ -415,3 +416,29 @@ def test_upload_dataset_stores_the_concept_returned_by_zenodo(test_app, clean_da
         assert meta.dataset_doi == "10.5281/zenodo.101"
         assert meta.dataset_concept_doi == "10.5281/zenodo.100"
         assert meta.version_label() == "v1.0"
+
+
+def test_get_or_404_finds_football_datasets_and_404s_for_unknown_ids(test_app, clean_database):
+    from werkzeug.exceptions import NotFound
+
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        uvl = _make_dataset(owner, title="Uvl")
+        meta = DSMetaDataRepository().create(title="Football", description="d", publication_type=PublicationType.OTHER)
+        football = FootballDataSet(
+            user_id=owner.id,
+            ds_meta_data_id=meta.id,
+            competition="LaLiga",
+            country="España",
+            season="2024-25",
+            number_of_teams=20,
+            data_source="openfootball",
+        )
+        db.session.add(football)
+        db.session.commit()
+
+        service = DataSetService()
+        assert service.get_or_404(uvl.id).id == uvl.id
+        assert isinstance(service.get_or_404(football.id), FootballDataSet)
+        with pytest.raises(NotFound):
+            service.get_or_404(9999)
