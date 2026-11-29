@@ -72,6 +72,7 @@ merge, conservando la documentación de la revisión y las evidencias de la
 #26. Se utiliza `BaseBlueprint`, siguiendo la sugerencia de su revisor y el
 patrón de las demás features. La #27 sigue pendiente de su propia revisión.
 
-La edición de metadatos y nuevas versiones pertenecen a la #28. El cambio
+La edición de metadatos y nuevas versiones se documentan en
+[versionado de Fakenodo (#28)](fakenodo-versiones.md). El cambio
 de `ZENODO_API_URL` y enlaces de interfaz pertenece a la #29: esta tarea no
 cambia el proveedor configurado en el hub.
