@@ -79,3 +79,5 @@
 ### 8. Entornos y despliegue continuo
 
 - Entornos aislados con Python 3.13 y MariaDB 12: Docker (`docker/docker-compose.dev.yml`), Vagrant (`vagrant/Vagrantfile`), CI (GitHub Actions en Ubuntu 24.04) y Producción en **Render** (`Dockerfile.render` + MariaDB en `filess.io`).
+
+> **Corrección (29/11/2026, D-09):** filess.io no ofrece MariaDB 12, así que Docker, CI y producción usan **MariaDB 10.7.4**, y Vagrant la 10.11 de Ubuntu 24.04. Ver [Decisiones](Decisiones#29112026--mariadb-1074-en-lugar-de-mariadb-12-corrige-el-acta-8) · Issue #51.

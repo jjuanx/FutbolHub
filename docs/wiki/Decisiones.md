@@ -37,6 +37,7 @@ Esta página recoge de forma cronológica todas las decisiones técnicas, arquit
 ### 08/11/2026 — Plataforma de despliegue continuo: Render + MariaDB en filess.io
 - **Decisión:** Desplegar la versión de producción en **Render** usando `docker/images/Dockerfile.render` y una base de datos MariaDB 12 externa en **filess.io**, desactivando el *auto-deploy* de Render para desplegar únicamente desde GitHub Actions (`CD_render.yml`) cuando los tres workflows de CI (`CI_commits.yml`, `CI_lint.yml`, `CI_pytest.yml`) terminen en verde sobre `main`.
 - **Motivo:** Render no requiere mantener un servidor propio, ofrece un plan gratuito suficiente para el proyecto y el repositorio ya cuenta con `Dockerfile.render` preparado. Condicionar el deploy hook al CI garantiza que nunca se publique en producción código que no haya superado las pruebas.
+- **Corregida (29/11/2026):** la base de datos es MariaDB 10.7.4 y no la 12, porque filess.io no ofrece la 12. Ver [MariaDB 10.7.4 en lugar de MariaDB 12](#29112026--mariadb-1074-en-lugar-de-mariadb-12-corrige-el-acta-8) (D-09, issue #51).
 
 ---
 
@@ -59,3 +60,11 @@ Esta página recoge de forma cronológica todas las decisiones técnicas, arquit
 - **Decisión:** Llevar `trunk` a `main` (94fe910), etiquetar `0.1.0` y publicar la [release 0.1.0](https://github.com/jjuanx/FutbolHub/releases/tag/0.1.0) para el seguimiento del 23 de noviembre. Incluye #1, #2, #3, #4, #5, #6, #7, #47 y #17 (esta última del hito 0.2.0, ya terminada). CI de `main` en verde (Commits, Lint y Pytest).
 - **Quién:** la hace el PM porque Alejandro, responsable de la #11, no podía hacerla ese día. Por el mismo motivo de plazo, el PM integró en `trunk` las issues #3, #6 y #47 tras su visto bueno, en lugar de sus autores; consta en cada issue.
 - **Pendiente:** comprobar en `main` que una issue cerrada sin revisión aprobada se reabre (#47), y el despliegue continuo en Render (#8, #9) para la entrega 0.2.0.
+
+---
+
+### 29/11/2026 — MariaDB 10.7.4 en lugar de MariaDB 12 (corrige el acta, §8)
+- **Decisión:** Usar **MariaDB 10.7.4** en Docker, CI, los compose de producción y la base de datos de filess.io, en lugar de la 12 que fija el acta. Vagrant se queda en la 10.11 que instala Ubuntu 24.04, como excepción.
+- **Motivo:** filess.io no permite crear la base de datos con MariaDB 12; la versión que ofrece es la 10.7.4. Se cambian todos los entornos, y no solo producción, para que el CI pruebe contra la misma versión que se despliega. Vagrant ya no usaba la 12 y no participa en el CI ni en el despliegue.
+- **Consecuencia:** el cliente `mariadb` 11.8 de las imágenes de la app exige TLS y el servidor 10.7.4 no lo ofrece, lo que rompía `wait-for-db.sh`, `init-testing-db.sh`, los entrypoints y `rosemary db:console` (el CI no lo detectaba porque la app usa PyMySQL). Se resuelve con `docker/mariadb/client.cnf` (`skip-ssl`). No empeora la seguridad, porque la app ya conecta sin TLS.
+- **Riesgos asumidos:** la 10.7 no tiene soporte desde febrero de 2023, y la conexión con filess.io sigue sin cifrar, como antes de este cambio. Ver registro detallado en [`docs/decisiones/2026-11-29-mariadb-10-7-4.md`](https://github.com/jjuanx/FutbolHub/blob/trunk/docs/decisiones/2026-11-29-mariadb-10-7-4.md), issue #51.
