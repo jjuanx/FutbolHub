@@ -2,8 +2,11 @@
 
 Responsable: Manuel. Revisor previsto: Alejandro.
 
-El fichero `render.yaml` define el servicio web Docker sobre `main`, con
-despliegue automático desactivado. MariaDB se crea por separado en filess.io.
+Servicio existente: [futbolhub.onrender.com](https://futbolhub.onrender.com).
+Manuel lo creó mediante Public Git Repository, con Docker sobre `main`.
+El fichero `render.yaml` conserva la configuración como referencia versionada;
+no se utilizó un Blueprint para crear el servicio actual. No crear otro
+servicio para aplicar esta documentación. MariaDB está en filess.io.
 Esta tarea prepara producción; el workflow de despliegue condicionado al CI
 corresponde a la issue #9.
 
@@ -11,9 +14,11 @@ corresponde a la issue #9.
 
 En filess.io, crear una base MariaDB y guardar sus datos de conexión en el
 panel de Render. Usar el host y el puerto que indique el proveedor; no asumir
-que el puerto externo es 3306. Comprobar la versión con `SELECT VERSION()`:
-el acta acuerda MariaDB 12. Si la versión disponible es diferente, registrar
-la diferencia y acordarla con el equipo antes de dar la tarea por validada.
+que el puerto externo es 3306. El equipo aceptó MariaDB 10.7.4 en la #51,
+corrigiendo el acuerdo inicial de MariaDB 12. Comprobar la versión de la
+base asignada con `SELECT VERSION()` desde una conexión autenticada.
+La [evidencia del 30/11](evidencias/render-2026-11-30.md) registra el soporte
+TLS observado y una diferencia entre el saludo del endpoint y el panel.
 
 La aplicación necesita permisos para aplicar las migraciones de su propia
 base de datos. No necesita la contraseña del usuario root del servidor.
@@ -23,25 +28,28 @@ base de datos. No necesita la contraseña del usuario root del servidor.
 Una vez revisada e integrada esta configuración y llevada a `main` mediante
 el procedimiento de entrega del equipo:
 
-1. En Render, crear un Blueprint desde `jjuanx/FutbolHub`, rama `main`,
-   fichero `render.yaml`. Si ya existe un servicio, revisar sus ajustes
-   antes de crear otro.
-2. Proporcionar las variables que solicita el Blueprint:
+1. En el servicio existente, verificar repositorio `jjuanx/FutbolHub`, rama
+   `main`, runtime Docker y Dockerfile `docker/images/Dockerfile.render`.
+   El contexto es la raíz del repositorio; Root Directory queda vacío.
+2. Revisar las variables del panel:
 
    | Variable | Valor |
    | --- | --- |
-   | `DOMAIN` | Host público asignado por Render, sin `https://` |
+   | `DOMAIN` | `futbolhub.onrender.com` |
    | `MARIADB_HOSTNAME` | Host externo de filess.io |
    | `MARIADB_PORT` | Puerto externo de filess.io |
    | `MARIADB_DATABASE` | Nombre de la base |
    | `MARIADB_USER` | Usuario de esa base |
    | `MARIADB_PASSWORD` | Contraseña de ese usuario |
 
-3. El Blueprint genera `SECRET_KEY` y define `FLASK_ENV=production`,
+3. Conservar la `SECRET_KEY` ya generada en el panel; no regenerarla al
+   actualizar la documentación. Definir `FLASK_ENV=production`, `FLASK_APP=app`,
    `WORKING_DIR=/workspace/` y `PORT=80`, de acuerdo con el entrypoint actual.
 4. Confirmar los ajustes: Dockerfile `docker/images/Dockerfile.render`,
    contexto raíz del repositorio, rama `main`, plan Free y Auto-Deploy Off.
-5. Si el nombre público asignado difiere del previsto, corregir `DOMAIN`.
+5. Confirmar en Settings que existe Deploy Hook. Su valor debe comunicarse
+   por privado al propietario para guardarlo en GitHub; no va en este fichero.
+   Manuel confirmó el 30/11/2026 que ya lo pasó por privado a su compañero.
 
 También se puede crear un Web Service manualmente con esos mismos ajustes.
 No introducir un Build Command ni un Start Command de Python: el Dockerfile
@@ -77,9 +85,17 @@ para que el futuro workflow decida cuándo desplegar.
 
 ## Estado de validación
 
-La configuración versionada no demuestra que exista el servicio ni que el
-despliegue funcione. La issue #8 se cierra tras la verificación remota, la
-revisión registrada y la integración con CI verde.
+Los logs aportados por Manuel muestran la migración `001`, arranque de
+Gunicorn y dos despliegues Live el 29/11/2026. El 30/11/2026 se comprobó HTTPS
+200 en la portada y TLS 1.3 en el endpoint de filess.io con certificado válido,
+sin autenticación SQL. Véase la [evidencia detallada](evidencias/render-2026-11-30.md).
+
+Manuel confirmó que el servicio despliega `main` y que ya compartió el Deploy
+Hook por privado. Pendiente del panel: SHA exacto desplegado, confirmación de
+Auto-Deploy Off y Health Check Path `/`; del propietario, confirmar que guardó
+el hook como secreto para la #9. También falta coordinar el uso de TLS con
+la #51 y confirmar la versión SQL de la base asignada. La #8 necesita revisión
+registrada e integración con CI verde antes de cerrarse.
 
 ## Referencias
 

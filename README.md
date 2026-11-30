@@ -24,8 +24,11 @@ Repositorio de datasets de resultados de partidos de fútbol en formato CSV inte
 
 La configuración del servicio está en [`render.yaml`](render.yaml). La
 [guía de puesta en marcha](docs/despliegue-render.md) detalla la base de datos
-externa, las variables y las comprobaciones de la issue #8. La URL pública
-queda pendiente de crear y verificar el servicio.
+externa, las variables y las comprobaciones de la issue #8.
+
+**Aplicación pública:** [futbolhub.onrender.com](https://futbolhub.onrender.com).
+El 30/11/2026 se verificó su respuesta HTTPS 200. Las migraciones y el arranque
+del primer despliegue constan en las [evidencias](docs/evidencias/render-2026-11-30.md).
 
 ## Cómo contribuir (equipo FutbolHub)
 
