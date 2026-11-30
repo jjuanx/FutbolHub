@@ -70,7 +70,14 @@ Se reutiliza el esqueleto de la #26, aprobado e integrado en `trunk` el
 29/11/2026. La rama #27 incorpora ese `trunk` y los cambios de la #33 mediante
 merge, conservando la documentación de la revisión y las evidencias de la
 #26. Se utiliza `BaseBlueprint`, siguiendo la sugerencia de su revisor y el
-patrón de las demás features. La #27 sigue pendiente de su propia revisión.
+patrón de las demás features. La #27 fue aprobada por Juan María en su
+[revisión](https://github.com/jjuanx/FutbolHub/issues/27#issuecomment-7275918566).
+
+El 30/11/2026 se incorporó `trunk` con #15, #23 y #51. Se añadió una prueba
+de la ruta SQLite por defecto, sin modificar la lógica del almacén. La suite
+de Fakenodo y las pruebas unitarias/de servicio de Zenodo dieron 49 pruebas
+correctas contra un servidor aislado, identificado con `SELECT VERSION()`
+como MariaDB 10.7.4. Black, isort y flake8 correctos sobre la feature.
 
 La edición de metadatos y nuevas versiones pertenecen a la #28. El cambio
 de `ZENODO_API_URL` y enlaces de interfaz pertenece a la #29: esta tarea no

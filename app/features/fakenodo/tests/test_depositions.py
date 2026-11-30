@@ -39,6 +39,14 @@ def test_empty_draft_and_trailing_slash(test_client):
     assert response.get_json()["metadata"] == {}
 
 
+def test_default_store_path_is_created_under_uploads(test_client, tmp_path, monkeypatch):
+    monkeypatch.delitem(test_client.application.config, "FAKENODO_STORAGE_PATH")
+    monkeypatch.setattr(test_client.application, "root_path", str(tmp_path / "app"))
+    deposition = create(test_client)
+    assert (tmp_path / "uploads" / "fakenodo" / "depositions.sqlite3").is_file()
+    assert test_client.get(f"{BASE}/{deposition['id']}").get_json() == deposition
+
+
 @pytest.mark.parametrize("payload", [None, [], "wrong", {"metadata": []}, {"metadata": None}])
 def test_invalid_creation_returns_json_error(test_client, payload):
     response = test_client.post(BASE, json=payload)
