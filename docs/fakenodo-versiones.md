@@ -69,9 +69,10 @@ borrador y actualización de una base con el esquema anterior. Ejecutar:
 docker compose -f docker/docker-compose.dev.yml exec -T -e FLASK_ENV=testing web pytest -q app/features/fakenodo/tests
 ```
 
-La rama `28-fakenodo-versiones` parte provisionalmente de
-`27-fakenodo-endpoints`. Antes de integrar la #28 hay que incorporar la #27
-aprobada desde `trunk` y aplicar las correcciones que resulten de su revisión.
+La rama `28-fakenodo-versiones` incorpora el `trunk` actualizado al
+30/11/2026, con la #27 aprobada e integrada en `1caef99`, su prueba de la
+ruta SQLite por defecto y los cambios de MariaDB 10.7.4 de la #51.
+La #28 está pendiente de su propia revisión antes de integrarse.
 Esta implementación tampoco sustituye las tareas de interfaz y cliente de
 versionado de #35/#38 ni la configuración de conexión de la #29.
 
@@ -80,6 +81,12 @@ incluir las regresiones unitarias y de servicio de Zenodo y de servicio de
 datasets. Black, isort y flake8 correctos sobre la feature. También se
 comprobó el ciclo por HTTP real a través de nginx: edición conservando DOI,
 nueva versión con DOI distinto y concepto común, y bytes antiguos intactos.
+
+Validación del 30/11/2026, tras incorporar la #27 integrada: 82 pruebas
+correctas entre Fakenodo, Zenodo y el servicio de datasets contra el servidor
+aislado de MariaDB 10.7.4 (versión comprobada mediante SQL). Black, isort y
+flake8 correctos sobre la feature. Se conserva la nueva prueba de la ruta
+SQLite por defecto de la #27.
 
 Referencias del protocolo: [API de depósitos de Zenodo](https://developers.zenodo.org/)
 y [gestión de versiones](https://help.zenodo.org/docs/deposit/manage-versions/).
