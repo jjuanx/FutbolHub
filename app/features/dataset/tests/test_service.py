@@ -273,3 +273,53 @@ def test_upload_dataset_stores_the_concept_returned_by_zenodo(test_app, clean_da
         assert meta.dataset_doi == "10.5281/zenodo.101"
         assert meta.dataset_concept_doi == "10.5281/zenodo.100"
         assert meta.version_label() == "v1.0"
+
+
+def _upload_with(zenodo, dataset, owner, monkeypatch):
+    service = DataSetService()
+    monkeypatch.setattr(service, "create_from_form", lambda form, current_user: dataset)
+    monkeypatch.setattr(service, "move_feature_models", lambda dataset: None)
+    monkeypatch.setattr("app.features.zenodo.services.ZenodoService", zenodo)
+    return service.upload_dataset(form=None, current_user=owner)
+
+
+def test_upload_dataset_is_partial_when_the_concept_is_already_stored(test_app, clean_database, monkeypatch, tmp_path):
+    """Fakenodo restarts its ids when its store is cleared, so a concept can come back repeated."""
+    published = []
+
+    class RepeatedConcept(_FakeZenodo):
+        def publish_deposition(self, deposition_id):
+            published.append(deposition_id)
+
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        first = _make_dataset(owner, title="First")
+        DSMetaDataRepository().update(first.ds_meta_data_id, concept_rec_id=100, dataset_doi="10.5281/zenodo.101")
+        second = _make_dataset(owner, title="Second")
+
+        result = _upload_with(RepeatedConcept, second, owner, monkeypatch)
+
+        assert (result["status"], result["code"]) == ("partial", 200)
+        assert "SQL" not in result["message"] and "UPDATE" not in result["message"]
+        assert published == []
+        # The session is usable again, the new dataset stays local and the first one is untouched.
+        second_meta = DSMetaDataRepository().get_by_id(second.ds_meta_data_id)
+        assert (second_meta.deposition_id, second_meta.concept_rec_id, second_meta.dataset_doi) == (None, None, None)
+        assert DSMetaDataRepository().get_by_id(first.ds_meta_data_id).dataset_doi == "10.5281/zenodo.101"
+
+
+def test_upload_dataset_is_partial_when_the_concept_is_not_a_number(test_app, clean_database, monkeypatch, tmp_path):
+    class InvalidConcept(_FakeZenodo):
+        def create_new_deposition(self, dataset):
+            return {"id": 101, "conceptrecid": "abc"}
+
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner)
+
+        result = _upload_with(InvalidConcept, dataset, owner, monkeypatch)
+
+        assert (result["status"], result["code"]) == ("partial", 200)
+        assert DSMetaDataRepository().get_by_id(dataset.ds_meta_data_id).concept_rec_id is None
