@@ -38,6 +38,9 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends mariadb-client curl \
     && rm -rf /var/lib/apt/lists/*
 
+# Lets the 11.8 client talk to the MariaDB 10.7.4 server, which has no TLS (#51).
+COPY docker/mariadb/client.cnf /etc/mysql/conf.d/futbolhub-client.cnf
+
 # Install Docker CLI
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates gnupg lsb-release \
