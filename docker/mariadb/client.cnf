@@ -1,0 +1,22 @@
+# Options for the mariadb command-line client (#51).
+#
+# The app images install the Debian mariadb-client (11.8). Since 11.4 that
+# client requires TLS by default, but the mariadb:10.7.4 image ships without
+# it (filess.io, in production, may not offer it either), so every script
+# that calls `mariadb` (wait-for-db.sh, init-testing-db.sh, the entrypoints,
+# rosemary db:console) fails with:
+#   ERROR 2026 (HY000): TLS/SSL error: SSL is required, but the server does not support it
+#
+# The Dockerfiles copy this file into /etc/mysql/conf.d/, which the client
+# reads on every call. PyMySQL (the app and pytest) does not read it and is
+# not affected.
+#
+# Turning TLS off does not weaken anything. In Docker the server is a
+# sibling container on a private network. On Render the app already talks
+# to filess.io without TLS: the SQLAlchemy URI passes no ssl options to
+# PyMySQL, so these scripts send nothing the app does not send already.
+# Encrypting the connection to filess.io means changing both at once (the
+# URI and this file), and only if filess.io offers TLS on 10.7.4.
+
+[client]
+skip-ssl
