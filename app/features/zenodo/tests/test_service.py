@@ -140,7 +140,7 @@ def test_create_new_deposition_builds_a_dataset_payload(test_app, clean_database
         # publication_type "none" means the deposition is a plain dataset, so the key is omitted.
         assert metadata["upload_type"] == "dataset"
         assert "publication_type" not in metadata
-        assert metadata["keywords"] == ["uvlhub"]
+        assert metadata["keywords"] == ["futbolhub"]
         assert metadata["access_right"] == "open"
         assert metadata["license"] == "CC-BY-4.0"
         assert metadata["creators"] == [{"name": "Jane Doe"}]
@@ -166,7 +166,7 @@ def test_create_new_deposition_builds_a_publication_payload_with_tags_and_author
         metadata = requests_mock.post.call_args[1]["json"]["metadata"]
         assert metadata["upload_type"] == "publication"
         assert metadata["publication_type"] == "article"
-        assert metadata["keywords"] == ["spl", "uvl", "uvlhub"]
+        assert metadata["keywords"] == ["spl", "uvl", "futbolhub"]
         # affiliation/orcid are only emitted when the author actually has them.
         assert metadata["creators"] == [
             {"name": "Jane Doe", "affiliation": "Uni", "orcid": "0000-0001"},

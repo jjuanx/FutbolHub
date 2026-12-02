@@ -72,14 +72,15 @@ def read_statistic(driver, label):
     raise AssertionError(f"No '{label}' statistic on the landing page. Card text was:\n{card.text}")
 
 
-def test_landing_page_reports_the_seeded_dataset_and_feature_model_counts():
+def test_landing_page_reports_the_seeded_dataset_and_file_counts():
     driver = initialize_driver()
     try:
         host = get_host_for_selenium_testing()
         driver.get(f"{host}/")
 
         assert read_statistic(driver, "datasets") == SEEDED_DATASET_COUNT
-        assert read_statistic(driver, "feature models") == SEEDED_FEATURE_MODEL_COUNT
+        # Every seeded feature model has one UVL file; the football seeders add their CSV files on top.
+        assert read_statistic(driver, "files") >= SEEDED_FEATURE_MODEL_COUNT
     finally:
         close_driver(driver)
 
@@ -94,9 +95,9 @@ def test_landing_page_reports_every_view_and_download_statistic():
         # rather than pinning a value a concurrent visit would invalidate.
         for label in (
             "datasets viewed",
-            "feature models viewed",
+            "files viewed",
             "datasets downloaded",
-            "feature models downloaded",
+            "files downloaded",
         ):
             assert read_statistic(driver, label) >= 0
     finally:
