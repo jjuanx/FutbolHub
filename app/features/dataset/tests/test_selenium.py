@@ -6,13 +6,17 @@ seeded development database rather than the test database. Run with::
 
     rosemary test dataset --e2e
 
-The tests only read: they log in as the seeded users, browse their dataset
-lists and open dataset pages by DOI. Nothing is uploaded or deleted, because
-the development database is shared and never reset between runs.
+Almost every test only reads: it logs in as the seeded users, browses their
+dataset lists and opens dataset pages by DOI. The football upload test is the
+exception: it creates one local dataset for user1 with a unique title, so it
+can run again on the same development database.
 """
+
+import uuid
 
 import pytest
 from selenium.webdriver.common.by import By
+from selenium.webdriver.remote.file_detector import LocalFileDetector
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import Select, WebDriverWait
 
@@ -158,6 +162,72 @@ def test_upload_page_switches_to_the_football_form_with_a_csv_dropzone():
 
         # Nothing is uploaded: the button stays hidden until a valid CSV is dropped in.
         assert not driver.find_element(By.ID, "upload_dataset").is_displayed()
+    finally:
+        close_driver(driver)
+
+
+FOOTBALL_CSV = """jornada,fecha,local,visitante,goles_local,goles_visitante
+1,2024-08-15,Athletic,Getafe,1,1
+1,2024-08-16,Betis,Girona,2,0
+2,2024-08-22,Getafe,Betis,0,1
+2,2024-08-23,Girona,Athletic,1,3
+"""
+
+
+def drop_csv_file(driver, path):
+    """Hand a file to the CSV dropzone through the hidden input Dropzone adds for it."""
+    # Dropzone appends one hidden input per dropzone to <body>, in the order they are created:
+    # the UVL one first and the CSV one second.
+    hidden_input = driver.find_elements(By.CSS_SELECTOR, "input.dz-hidden-input")[-1]
+    driver.execute_script("arguments[0].style.visibility = 'visible'; arguments[0].style.height = '1px';", hidden_input)
+    hidden_input.send_keys(str(path))
+
+
+def test_a_football_dataset_can_be_uploaded_from_a_csv_file(tmp_path):
+    title = f"Selenium football {uuid.uuid4().hex[:8]}"
+    csv_path = tmp_path / "liga.csv"
+    csv_path.write_text(FOOTBALL_CSV, encoding="utf-8")
+
+    driver = initialize_driver()
+    try:
+        # With a remote grid, the file is sent to the browser node instead of being read there.
+        driver.file_detector = LocalFileDetector()
+        host = get_host_for_selenium_testing()
+        log_in(driver, host, "user1@example.com")
+        driver.get(f"{host}/dataset/upload")
+
+        selector = WebDriverWait(driver, 15).until(EC.presence_of_element_located((By.ID, "dataset_type_select")))
+        Select(selector).select_by_value("football")
+
+        # The publication type and DOI are not part of a football dataset.
+        assert not driver.find_element(By.NAME, "publication_type").is_displayed()
+        assert not driver.find_element(By.NAME, "publication_doi").is_displayed()
+
+        driver.find_element(By.NAME, "title").send_keys(title)
+        driver.find_element(By.NAME, "desc").send_keys("Uploaded by the e2e tests")
+        driver.find_element(By.NAME, "competition").send_keys("LaLiga")
+        driver.find_element(By.NAME, "country").send_keys("España")
+        driver.find_element(By.NAME, "season").send_keys("2024-25")
+        driver.find_element(By.NAME, "number_of_teams").send_keys("4")
+        driver.find_element(By.NAME, "data_source").send_keys("openfootball")
+
+        drop_csv_file(driver, csv_path)
+
+        # The file is validated on upload and listed with its name.
+        WebDriverWait(driver, 15).until(EC.text_to_be_present_in_element((By.ID, "csv-file-list"), "liga"))
+        assert not driver.find_element(By.ID, "csv-alerts").is_displayed()
+        WebDriverWait(driver, 15).until(EC.visibility_of_element_located((By.ID, "upload_dataset")))
+
+        driver.find_element(By.ID, "agreeCheckbox").click()
+        upload_button = driver.find_element(By.ID, "upload_button")
+        WebDriverWait(driver, 15).until(lambda d: upload_button.is_enabled())
+        upload_button.click()
+
+        # Once created, the page goes to "My datasets", where the new dataset is listed.
+        WebDriverWait(driver, 30).until(EC.url_contains("/dataset/list"))
+        WebDriverWait(driver, 15).until(
+            EC.presence_of_element_located((By.XPATH, f"//table//a[normalize-space()='{title}']"))
+        )
     finally:
         close_driver(driver)
 

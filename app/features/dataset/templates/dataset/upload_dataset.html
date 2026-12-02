@@ -62,7 +62,7 @@
                             <div class="col-lg-6 col-xs-12 col-md-12">
                                 <div class="mb-3">
                                     {{ form.title.label(class="form-label") }} *
-                                    {{ form.title(class="form-control") }}
+                                    {{ form.title(class="form-control", maxlength=120) }}
                                     {% for error in form.title.errors %}
                                         <span style="color: red;">{{ error }}</span>
                                     {% endfor %}
@@ -79,7 +79,7 @@
                                 </div>
                             </div>
 
-                            <div class="col-lg-6 col-6">
+                            <div class="col-lg-6 col-6 publication-field">
                                 <div class="mb-3">
                                     {{ form.publication_type.label(class="form-label") }}
                                     {{ form.publication_type(class="form-control") }}
@@ -87,7 +87,7 @@
 
                             </div>
 
-                            <div class="col-lg-6 col-6">
+                            <div class="col-lg-6 col-6 publication-field">
                                 <div class="mb-3">
                                     {{ form.publication_doi.label(class="form-label") }}
                                     {{ form.publication_doi(class="form-control") }}
@@ -100,7 +100,7 @@
                             <div class="col-6">
                                 <div class="mb-3">
                                     {{ form.tags.label(class="form-label") }}
-                                    {{ form.tags(class="form-control") }}
+                                    {{ form.tags(class="form-control", maxlength=120) }}
                                     {% for error in form.tags.errors %}
                                         <span style="color: red;">{{ error }}</span>
                                     {% endfor %}
@@ -685,6 +685,10 @@
         document.getElementById('dataset_type').value = this.value;
         document.getElementById('uvl_section').style.display = football ? 'none' : 'block';
         document.getElementById('football_section').style.display = football ? 'block' : 'none';
+        // A football dataset has no publication: its type and DOI are not part of its form.
+        document.querySelectorAll('.publication-field').forEach(function (field) {
+            field.style.display = football ? 'none' : '';
+        });
         document.getElementById('agree_text_uvl').style.display = football ? 'none' : 'inline';
         document.getElementById('agree_text_football').style.display = football ? 'inline' : 'none';
         let uploaded = document.getElementById(football ? 'csv-file-list' : 'file-list').children.length;

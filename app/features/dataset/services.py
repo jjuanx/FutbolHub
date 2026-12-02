@@ -39,6 +39,9 @@ from app.features.resultsfile.models import ResultsFile
 
 logger = logging.getLogger(__name__)
 
+# Hubfile.name is a String(120) column.
+MAX_CSV_FILENAME_LENGTH = 120
+
 
 def calculate_checksum_and_size(file_path):
     file_size = os.path.getsize(file_path)
@@ -197,6 +200,12 @@ class DataSetService(BaseService):
         filename = os.path.basename(file.filename or "") if file else ""
         if not filename.lower().endswith(".csv"):
             return {"status": "error", "code": 400, "message": "No valid file"}
+        if len(filename) > MAX_CSV_FILENAME_LENGTH:
+            return {
+                "status": "error",
+                "code": 400,
+                "message": f"The file name is too long: at most {MAX_CSV_FILENAME_LENGTH} characters",
+            }
 
         content = file.read()
         validation = validate_results_csv(content)
@@ -219,12 +228,19 @@ class DataSetService(BaseService):
         while os.path.exists(os.path.join(temp_folder, candidate)):
             i += 1
             candidate = f"{base} ({i}){ext}"
+        if len(candidate) > MAX_CSV_FILENAME_LENGTH:
+            return {
+                "status": "error",
+                "code": 400,
+                "message": f"The file name is too long: at most {MAX_CSV_FILENAME_LENGTH} characters",
+            }
 
         try:
             with open(os.path.join(temp_folder, candidate), "wb") as target:
                 target.write(content)
         except OSError as exc:
-            return {"status": "error", "code": 500, "message": str(exc)}
+            logger.exception("Exception while saving the temporary CSV file: %s", exc)
+            return {"status": "error", "code": 500, "message": "The file could not be saved"}
 
         return {
             "status": "ok",
@@ -306,7 +322,7 @@ class DataSetService(BaseService):
         except Exception as exc:
             self.repository.session.rollback()
             logger.exception("Exception while creating the football dataset: %s", exc)
-            return {"status": "error", "code": 500, "message": str(exc)}
+            return {"status": "error", "code": 500, "message": "The dataset could not be created"}
 
         dest_dir = os.path.join(
             os.getenv("WORKING_DIR", ""), "uploads", f"user_{current_user.id}", f"dataset_{dataset.id}"

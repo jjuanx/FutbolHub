@@ -306,6 +306,61 @@ def test_upload_football_dataset_rejects_a_missing_csv_file(test_client, monkeyp
     assert "no longer exist" in response.get_json()["message"]
 
 
+def _football_form(**overrides):
+    data = {
+        "dataset_type": "football",
+        "title": "LaLiga 2024-25",
+        "desc": "Resultados",
+        "competition": "LaLiga",
+        "country": "España",
+        "season": "2024-25",
+        "number_of_teams": "2",
+        "data_source": "openfootball",
+        "results_files-0-filename": "ida.csv",
+    }
+    data.update(overrides)
+    return data
+
+
+@pytest.mark.parametrize("field", ["title", "tags"])
+def test_upload_football_dataset_rejects_a_text_longer_than_its_column(test_client, field):
+    _signup(test_client)
+
+    response = test_client.post("/dataset/upload", data=_football_form(**{field: "x" * 121}))
+
+    assert response.status_code == 400
+    assert field in response.get_json()["message"]
+
+
+def test_temp_csv_file_with_a_name_longer_than_its_column_is_rejected(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+
+    response = _post_csv(test_client, f"{CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,1,1\n", filename="a" * 117 + ".csv")
+
+    assert response.status_code == 400
+    assert "too long" in response.get_json()["message"]
+    assert not (tmp_path / "uploads").exists()
+
+
+def test_a_database_error_creating_a_football_dataset_does_not_reach_the_user(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+    upload = _post_csv(test_client, f"{CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,1,1\n")
+    assert upload.status_code == 200
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("(1406, \"Data too long for column 'title'\") [SQL: INSERT INTO ds_meta_data ...]")
+
+    monkeypatch.setattr("app.features.dataset.services.FootballDataSet", broken)
+
+    response = test_client.post("/dataset/upload", data=_football_form())
+
+    assert response.status_code == 500
+    message = response.get_json()["message"]
+    assert "SQL" not in message and "INSERT" not in message and "column" not in message
+
+
 def test_upload_page_offers_both_dataset_types_and_a_csv_dropzone(test_client):
     _signup(test_client)
 
@@ -317,6 +372,8 @@ def test_upload_page_offers_both_dataset_types_and_a_csv_dropzone(test_client):
     assert 'name="dataset_type"' in html
     assert "csvDropzone" in html
     assert "acceptedFiles: '.csv'" in html
+    # The publication type and DOI belong to the UVL form: a football dataset hides them.
+    assert html.count("publication-field") >= 3
 
 
 def test_a_new_football_dataset_shows_up_in_my_datasets_and_can_be_downloaded(test_client, monkeypatch, tmp_path):

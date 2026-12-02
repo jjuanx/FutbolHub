@@ -97,7 +97,7 @@ class DataSetForm(FlaskForm):
 
 
 class ResultsFileForm(FlaskForm):
-    filename = StringField("CSV filename", validators=[DataRequired()])
+    filename = StringField("CSV filename", validators=[DataRequired(), Length(max=120)])
 
     class Meta:
         csrf = False  # disable CSRF because is subform
@@ -106,14 +106,14 @@ class ResultsFileForm(FlaskForm):
 class FootballDataSetForm(FlaskForm):
     """Metadata of a football dataset: one season of a competition, in one or more results CSV files (#18)."""
 
-    title = StringField("Title", validators=[DataRequired()])
+    title = StringField("Title", validators=[DataRequired(), Length(max=120)])
     desc = TextAreaField("Description", validators=[DataRequired()])
     competition = StringField("Competition", validators=[DataRequired(), Length(max=120)])
     country = StringField("Country", validators=[DataRequired(), Length(max=120)])
     season = StringField("Season (e.g. 2024-25)", validators=[DataRequired(), Length(max=9)])
     number_of_teams = StringField("Number of teams", validators=[DataRequired()])
     data_source = StringField("Source of the data", validators=[DataRequired(), Length(max=255)])
-    tags = StringField("Tags (separated by commas)")
+    tags = StringField("Tags (separated by commas)", validators=[Length(max=120)])
     authors = FieldList(FormField(AuthorForm))
     results_files = FieldList(FormField(ResultsFileForm), min_entries=1)
 
