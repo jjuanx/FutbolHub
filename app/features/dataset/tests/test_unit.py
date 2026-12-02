@@ -6,7 +6,7 @@ instead of persisted rows.
 """
 
 import hashlib
-from datetime import date
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -18,11 +18,13 @@ from app.features.dataset.models import (
     BaseDataset,
     DataSet,
     DatasetType,
+    DSMetaData,
     DSMetrics,
     FootballDataSet,
     PublicationType,
     validate_number_of_teams,
 )
+from app.features.dataset.seeders import ACTIVITY_PROFILES, activity_dates
 from app.features.dataset.services import SizeService, calculate_checksum_and_size
 from app.features.featuremodel.models import FeatureModel
 from app.features.hubfile.models import Hubfile
@@ -266,3 +268,103 @@ def test_ds_metrics_repr_shows_the_metrics_of_its_type():
 def test_dataset_repr_names_its_type():
     assert repr(DataSet(id=4)) == "DataSet<4>"
     assert repr(_football(id=5)) == "FootballDataSet<5>"
+
+
+# --------------------------------------------------------------------------
+# Seeded activity (#23): downloads with varied dates for #214 and #211
+# --------------------------------------------------------------------------
+
+
+def _count_in_last(days, dates, now):
+    return sum(now - date <= timedelta(days=days) for date in dates)
+
+
+@pytest.mark.parametrize("index", range(len(ACTIVITY_PROFILES)))
+def test_activity_dates_match_the_declared_windows(index):
+    now = datetime(2026, 11, 29, 12, 0)
+    last_week, last_month, older = ACTIVITY_PROFILES[index]
+
+    dates = activity_dates(index, now)
+
+    assert _count_in_last(7, dates, now) == last_week
+    assert _count_in_last(30, dates, now) == last_week + last_month
+    assert len(dates) == last_week + last_month + older
+    assert all(date < now for date in dates)
+
+
+def test_activity_rankings_have_no_ties():
+    weekly = [week for week, _, _ in ACTIVITY_PROFILES]
+    monthly = [week + month for week, month, _ in ACTIVITY_PROFILES]
+
+    assert len(set(weekly)) == len(weekly)
+    assert len(set(monthly)) == len(monthly)
+
+
+def test_activity_profiles_repeat_when_there_are_more_datasets():
+    now = datetime(2026, 11, 29, 12, 0)
+
+    assert activity_dates(len(ACTIVITY_PROFILES), now) == activity_dates(0, now)
+
+
+# ── Versions (#33) ──────────────────────────────────────────────────────────
+
+
+def _meta(**overrides):
+    return DSMetaData(title="LaLiga 2024-25", description="d", publication_type=PublicationType.NONE, **overrides)
+
+
+def test_new_metadata_starts_at_version_1_0():
+    meta = _meta()
+    assert (meta.version_major, meta.version_minor) == (1, 0)
+    assert meta.version_label() == "v1.0"
+
+
+@pytest.mark.parametrize("major, minor, label", [(1, 0, "v1.0"), (1, 3, "v1.3"), (2, 0, "v2.0"), (10, 12, "v10.12")])
+def test_version_label_shows_major_and_minor(major, minor, label):
+    assert _meta(version_major=major, version_minor=minor).version_label() == label
+
+
+def test_bump_minor_version_keeps_the_major_version_and_the_doi():
+    meta = _meta(dataset_doi="10.5281/zenodo.101")
+    meta.bump_minor_version()
+    meta.bump_minor_version()
+    assert meta.version_label() == "v1.2"
+    assert meta.dataset_doi == "10.5281/zenodo.101"
+
+
+def test_next_major_version_starts_a_new_major_from_any_minor():
+    assert _meta(version_major=1, version_minor=3).next_major_version() == 2
+
+
+@pytest.mark.parametrize("field, lowest_valid", [("version_major", 1), ("version_minor", 0)])
+def test_version_numbers_accept_their_lowest_valid_value(field, lowest_valid):
+    assert getattr(_meta(**{field: lowest_valid}), field) == lowest_valid
+
+
+@pytest.mark.parametrize("field, below_lowest", [("version_major", 0), ("version_major", -1), ("version_minor", -1)])
+def test_version_numbers_reject_values_below_their_lowest_valid_value(field, below_lowest):
+    with pytest.raises(ValueError, match=f"{field} must be at least"):
+        _meta(**{field: below_lowest})
+
+
+@pytest.mark.parametrize("field", ["version_major", "version_minor"])
+@pytest.mark.parametrize("value", [None, True, "1", 1.5])
+def test_version_numbers_reject_values_that_are_not_whole_numbers(field, value):
+    with pytest.raises(ValueError, match=f"{field} must be a whole number"):
+        _meta(**{field: value})
+
+
+def test_version_numbers_are_validated_on_assignment():
+    meta = _meta()
+    with pytest.raises(ValueError):
+        meta.version_minor = -1
+
+
+def test_dataset_version_comes_from_its_metadata():
+    assert DataSet(ds_meta_data=_meta(version_major=2, version_minor=1)).get_version() == "v2.1"
+
+
+def test_dataset_without_a_concept_is_its_only_and_latest_version():
+    dataset = DataSet(ds_meta_data=_meta())
+    assert dataset.versions() == [dataset]
+    assert dataset.is_latest_version()

@@ -50,6 +50,10 @@ function send_query() {
                 author: getVal('author'),
                 date_from: getVal('date_from'),
                 date_to: getVal('date_to'),
+                competition: getVal('competition'),
+                season: getVal('season'),
+                country: getVal('country'),
+                team: getVal('team'),
                 min_matches: getVal('min_matches'),
                 max_matches: getVal('max_matches'),
                 min_teams: getVal('min_teams'),
@@ -242,8 +246,21 @@ function clearFilters() {
         // option.dispatchEvent(new Event('input', {bubbles: true}));
     });
 
-    ['tags', 'author', 'date_from', 'date_to', 'min_matches', 'max_matches', 'min_teams', 'max_teams'].forEach(id => {
-        const el = document.getElementById(id);
+    [
+        '#tags',
+        '#author',
+        '#date_from',
+        '#date_to',
+        '#competition',
+        '#season',
+        '#country',
+        '#team',
+        '#min_matches',
+        '#max_matches',
+        '#min_teams',
+        '#max_teams',
+    ].forEach(selector => {
+        const el = document.querySelector(selector);
         if (el) el.value = "";
     });
 

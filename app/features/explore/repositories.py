@@ -1,14 +1,18 @@
+import os
 import re
 from datetime import date, datetime, time
+from pathlib import Path
 
 import unidecode
 from splent_framework.repositories.BaseRepository import BaseRepository
 from sqlalchemy import func, or_
 
+from app.features.dataset.csv_validator import validate_results_csv
 from app.features.dataset.models import (
     Author,
     BaseDataset,
     DataSet,
+    DatasetType,
     DSMetaData,
     DSMetrics,
     FootballDataSet,
@@ -22,6 +26,10 @@ def _clean_str(value) -> str:
     if value is None or isinstance(value, bool):
         return ""
     return str(value).strip()
+
+
+def _norm(value) -> str:
+    return unidecode.unidecode(_clean_str(value)).lower()
 
 
 def _parse_int(value) -> int | None:
@@ -86,7 +94,7 @@ def _parse_date_boundary(value, end_of_day: bool = False) -> datetime | None:
 
 def _author_matches_term(authors, term: str) -> bool:
     """Comprueba si algún autor coincide en nombre, afiliación u ORCID (insensible a mayúsculas y tildes)."""
-    norm_term = unidecode.unidecode(term.strip()).lower()
+    norm_term = _norm(term)
     if not norm_term:
         return True
 
@@ -97,9 +105,28 @@ def _author_matches_term(authors, term: str) -> bool:
             getattr(author, "orcid", "") or "",
         )
         for val in raw_values:
-            if norm_term in unidecode.unidecode(str(val)).lower():
+            if norm_term in _norm(val):
                 return True
     return False
+
+
+def _extract_dataset_teams(dataset: BaseDataset) -> list[str]:
+    """Obtiene los equipos que disputan algún partido en los ficheros CSV de un FootballDataSet."""
+    working_dir = os.getenv("WORKING_DIR", "")
+    base_dir = Path(working_dir) / "uploads" / f"user_{dataset.user_id}" / f"dataset_{dataset.id}"
+
+    csv_paths: list[Path] = []
+    for hubfile in dataset.files():
+        if hubfile.name and hubfile.name.lower().endswith(".csv"):
+            candidate = base_dir / hubfile.name
+            if candidate.is_file():
+                csv_paths.append(candidate)
+
+    teams: list[str] = []
+    for csv_path in csv_paths:
+        validation = validate_results_csv(csv_path)
+        teams.extend(validation.teams)
+    return teams
 
 
 class ExploreRepository(BaseRepository):
@@ -115,14 +142,18 @@ class ExploreRepository(BaseRepository):
         author="",
         date_from=None,
         date_to=None,
+        competition="",
+        season="",
+        country="",
+        team="",
         min_matches=None,
         max_matches=None,
         min_teams=None,
         max_teams=None,
         **kwargs,
     ):
-        """Filtra datasets por texto, tipo de publicación, varias etiquetas, autor, fechas y métricas de fútbol."""
-        normalized_query = unidecode.unidecode(_clean_str(query)).lower()
+        """Filtra datasets (UVL y fútbol) por texto, etiquetas, autor, fechas, dominio y métricas."""
+        normalized_query = _norm(query)
         cleaned_query = re.sub(r'[,.":\'()\[\]^;!¡¿?]', "", normalized_query)
 
         filters = []
@@ -138,6 +169,9 @@ class ExploreRepository(BaseRepository):
             filters.append(FMMetaData.publication_doi.ilike(f"%{word}%"))
             filters.append(FMMetaData.tags.ilike(f"%{word}%"))
             filters.append(DSMetaData.tags.ilike(f"%{word}%"))
+            filters.append(FootballDataSet.competition.ilike(f"%{word}%"))
+            filters.append(FootballDataSet.country.ilike(f"%{word}%"))
+            filters.append(FootballDataSet.season.ilike(f"%{word}%"))
 
         datasets = (
             self.model.query.join(BaseDataset.ds_meta_data)
@@ -172,6 +206,22 @@ class ExploreRepository(BaseRepository):
             datasets = datasets.filter(self.model.created_at >= start_dt)
         if end_dt is not None:
             datasets = datasets.filter(self.model.created_at <= end_dt)
+
+        comp_term = _clean_str(competition)
+        if comp_term:
+            datasets = datasets.filter(FootballDataSet.competition.ilike(f"%{comp_term}%"))
+
+        season_term = _clean_str(season)
+        if season_term:
+            datasets = datasets.filter(FootballDataSet.season.ilike(f"%{season_term}%"))
+
+        country_term = _clean_str(country)
+        if country_term:
+            datasets = datasets.filter(FootballDataSet.country.ilike(f"%{country_term}%"))
+
+        team_term = _norm(team)
+        if team_term:
+            datasets = datasets.filter(BaseDataset.dataset_type == DatasetType.FOOTBALL.value)
 
         min_m = _parse_int(min_matches)
         max_m = _parse_int(max_matches)
@@ -214,5 +264,10 @@ class ExploreRepository(BaseRepository):
                 if _author_matches_term(ds_authors, author_term):
                     filtered_by_author.append(ds)
             unique_results = filtered_by_author
+
+        if team_term:
+            unique_results = [
+                ds for ds in unique_results if any(team_term in _norm(t) for t in _extract_dataset_teams(ds))
+            ]
 
         return unique_results

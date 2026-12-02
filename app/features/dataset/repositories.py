@@ -6,7 +6,15 @@ from flask_login import current_user
 from splent_framework.repositories.BaseRepository import BaseRepository
 from sqlalchemy import desc
 
-from app.features.dataset.models import Author, DataSet, DOIMapping, DSDownloadRecord, DSMetaData, DSViewRecord
+from app.features.dataset.models import (
+    Author,
+    BaseDataset,
+    DataSet,
+    DOIMapping,
+    DSDownloadRecord,
+    DSMetaData,
+    DSViewRecord,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +117,28 @@ class DataSetRepository(BaseRepository):
             .limit(5)
             .all()
         )
+
+
+class BaseDatasetRepository(BaseRepository):
+    """Queries over datasets of every type (UVL and football)."""
+
+    def __init__(self):
+        super().__init__(BaseDataset)
+
+    def get_versions(self, concept_rec_id: int) -> list[BaseDataset]:
+        """Every version that shares the concept, oldest first (#33, #36)."""
+        if concept_rec_id is None:
+            return []
+        return (
+            self.model.query.join(DSMetaData)
+            .filter(DSMetaData.concept_rec_id == concept_rec_id)
+            .order_by(DSMetaData.version_major)
+            .all()
+        )
+
+    def get_latest_version(self, concept_rec_id: int) -> Optional[BaseDataset]:
+        versions = self.get_versions(concept_rec_id)
+        return versions[-1] if versions else None
 
 
 class DOIMappingRepository(BaseRepository):
