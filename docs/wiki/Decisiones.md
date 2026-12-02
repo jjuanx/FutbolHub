@@ -1,5 +1,20 @@
 # Decisiones del Equipo — FutbolHub
 
+### 29/11/2026 — Almacenamiento local de Fakenodo (#27)
+
+- **Propuesta de Manuel:** almacenar depósitos y bytes de archivos en SQLite
+  bajo `uploads/fakenodo/`, sin dependencias adicionales ni cambios en MariaDB.
+  Permite conservar los datos al reiniciar el contenedor de desarrollo y
+  aislar las pruebas con archivos temporales. Los DOIs son ficticios.
+- **Alcance:** feature solo de desarrollo/pruebas, sin autenticación ni
+  registro externo de DOIs. Versionado y conexión del hub quedan en #28/#29.
+- **Revisión:** aprobada por Juan María en la
+  [issue #27](https://github.com/jjuanx/FutbolHub/issues/27#issuecomment-7275918566).
+  Rama actualizada con `trunk`, incluidas #15, #23 y #51; se añade la prueba
+  de la ruta SQLite por defecto indicada en la revisión. CI completo en verde
+  en `cc7f5d7`; integrada en `trunk` el 30/11/2026. Detalles en la
+  [documentación de la API](../fakenodo-api.md).
+
 ### 29/11/2026 — Propuesta de implementación de Fakenodo (#26)
 
 - **Propuesta de Manuel:** implementar Fakenodo como feature de Flask solo en
