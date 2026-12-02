@@ -35,6 +35,10 @@ function send_query() {
             const authorInput = document.querySelector('#author');
             const dateFromInput = document.querySelector('#date_from');
             const dateToInput = document.querySelector('#date_to');
+            const competitionInput = document.querySelector('#competition');
+            const seasonInput = document.querySelector('#season');
+            const countryInput = document.querySelector('#country');
+            const teamInput = document.querySelector('#team');
 
             const searchCriteria = {
                 csrf_token: csrfToken,
@@ -44,6 +48,10 @@ function send_query() {
                 author: authorInput ? authorInput.value : '',
                 date_from: dateFromInput ? dateFromInput.value : '',
                 date_to: dateToInput ? dateToInput.value : '',
+                competition: competitionInput ? competitionInput.value : '',
+                season: seasonInput ? seasonInput.value : '',
+                country: countryInput ? countryInput.value : '',
+                team: teamInput ? teamInput.value : '',
             };
 
             console.log(document.querySelector('#publication_type').value);
@@ -218,12 +226,10 @@ function clearFilters() {
         // option.dispatchEvent(new Event('input', {bubbles: true}));
     });
 
-    const authorInput = document.querySelector('#author');
-    if (authorInput) authorInput.value = "";
-    const dateFromInput = document.querySelector('#date_from');
-    if (dateFromInput) dateFromInput.value = "";
-    const dateToInput = document.querySelector('#date_to');
-    if (dateToInput) dateToInput.value = "";
+    ['#author', '#date_from', '#date_to', '#competition', '#season', '#country', '#team'].forEach(selector => {
+        const el = document.querySelector(selector);
+        if (el) el.value = "";
+    });
 
     // Perform a new search with the reset filters
     queryInput.dispatchEvent(new Event('input', {bubbles: true}));

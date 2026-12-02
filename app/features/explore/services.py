@@ -16,6 +16,10 @@ class ExploreService(BaseService):
         author="",
         date_from=None,
         date_to=None,
+        competition="",
+        season="",
+        country="",
+        team="",
         **kwargs,
     ):
         return self.repository.filter(
@@ -26,5 +30,9 @@ class ExploreService(BaseService):
             author=author,
             date_from=date_from,
             date_to=date_to,
+            competition=competition,
+            season=season,
+            country=country,
+            team=team,
             **kwargs,
         )

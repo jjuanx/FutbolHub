@@ -6,9 +6,17 @@ import pytest
 
 from app import db
 from app.features.auth.models import User
-from app.features.dataset.models import Author, DataSet, DSMetaData, PublicationType
+from app.features.dataset.models import (
+    Author,
+    DataSet,
+    DSMetaData,
+    FootballDataSet,
+    PublicationType,
+)
 from app.features.explore.repositories import ExploreRepository
 from app.features.featuremodel.models import FeatureModel, FMMetaData
+from app.features.hubfile.models import Hubfile
+from app.features.resultsfile.models import ResultsFile
 
 pytestmark = pytest.mark.repository
 
@@ -271,3 +279,137 @@ def test_filter_by_date_range_boundaries_and_empty_ranges(test_app, clean_databa
         assert _titles(repository.filter("", date_from="2024-03-20", date_to="2024-01-15")) == []
         # Fechas vacías o con formato inválido se ignoran sin lanzar error
         assert len(repository.filter("", date_from="", date_to="fecha-invalida")) == 3
+
+
+def _make_football_dataset(
+    title,
+    competition="LaLiga",
+    season="2024-25",
+    country="España",
+    number_of_teams=20,
+    author_name="Football Author",
+    tags="football",
+    created_at=None,
+    csv_filename="matches.csv",
+    csv_content=None,
+    base_upload_dir=None,
+):
+    ds_meta_data = DSMetaData(
+        title=title,
+        description=f"{competition} {season}",
+        publication_type=PublicationType.JOURNAL_ARTICLE,
+        dataset_doi="10.1234/football",
+        tags=tags,
+    )
+    db.session.add(ds_meta_data)
+    db.session.flush()
+    db.session.add(Author(name=author_name, affiliation="Football Lab", ds_meta_data_id=ds_meta_data.id))
+
+    dataset = FootballDataSet(
+        user_id=_owner().id,
+        ds_meta_data_id=ds_meta_data.id,
+        created_at=created_at or datetime(2024, 6, 1),
+        competition=competition,
+        season=season,
+        country=country,
+        number_of_teams=number_of_teams,
+        data_source="https://example.org",
+    )
+    db.session.add(dataset)
+    db.session.flush()
+
+    rf = ResultsFile(data_set_id=dataset.id, number_of_matches=1)
+    db.session.add(rf)
+    db.session.flush()
+
+    hubfile = Hubfile(name=csv_filename, checksum="123456", size=128, results_file_id=rf.id)
+    db.session.add(hubfile)
+    db.session.commit()
+
+    if csv_content and base_upload_dir is not None:
+        ds_dir = base_upload_dir / "uploads" / f"user_{dataset.user_id}" / f"dataset_{dataset.id}"
+        ds_dir.mkdir(parents=True, exist_ok=True)
+        (ds_dir / csv_filename).write_text(csv_content, encoding="utf-8")
+
+    return dataset
+
+
+def test_domain_filters_by_competition_season_country_and_persistence_after_session_remove(test_app, clean_database):
+    with test_app.app_context():
+        _seed_corpus()
+        _make_football_dataset(
+            title="LaLiga 2024-25",
+            competition="LaLiga",
+            season="2024-25",
+            country="España",
+            created_at=datetime(2024, 6, 1),
+        )
+        _make_football_dataset(
+            title="Premier League 2024-25",
+            competition="Premier League",
+            season="2024-25",
+            country="England",
+            created_at=datetime(2024, 6, 2),
+        )
+        _make_football_dataset(
+            title="LaLiga 2023-24",
+            competition="LaLiga",
+            season="2023-24",
+            country="España",
+            created_at=datetime(2024, 6, 3),
+        )
+
+        # Vaciar la sesión para comprobar que los datos se leen realmente de la base de datos
+        db.session.remove()
+
+        repository = ExploreRepository()
+        assert _titles(repository.filter("", competition="LaLiga")) == ["LaLiga 2023-24", "LaLiga 2024-25"]
+        assert _titles(repository.filter("", competition="Premier")) == ["Premier League 2024-25"]
+        assert _titles(repository.filter("", season="2024-25")) == ["Premier League 2024-25", "LaLiga 2024-25"]
+        assert _titles(repository.filter("", season="2023-24")) == ["LaLiga 2023-24"]
+        assert _titles(repository.filter("", country="España")) == ["LaLiga 2023-24", "LaLiga 2024-25"]
+        assert _titles(repository.filter("", country="England")) == ["Premier League 2024-25"]
+        assert _titles(repository.filter("", competition="LaLiga", season="2024-25", country="España")) == [
+            "LaLiga 2024-25"
+        ]
+
+
+def test_team_filter_and_combinations_with_domain_filters(test_app, clean_database, tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    with test_app.app_context():
+        _seed_corpus()
+        _make_football_dataset(
+            title="LaLiga 2024-25",
+            competition="LaLiga",
+            season="2024-25",
+            country="España",
+            created_at=datetime(2024, 6, 1),
+            base_upload_dir=tmp_path,
+            csv_content=(
+                "jornada,fecha,local,visitante,goles_local,goles_visitante\n"
+                "1,2024-08-15,Sevilla FC,Real Betis,2,1\n"
+                "1,2024-08-16,Real Madrid,Valencia CF,3,0\n"
+            ),
+        )
+        _make_football_dataset(
+            title="LaLiga 2023-24",
+            competition="LaLiga",
+            season="2023-24",
+            country="España",
+            created_at=datetime(2024, 6, 2),
+            base_upload_dir=tmp_path,
+            csv_content=(
+                "jornada,fecha,local,visitante,goles_local,goles_visitante\n"
+                "1,2023-08-15,Real Madrid,Athletic Club,2,0\n"
+            ),
+        )
+        db.session.remove()
+
+        repository = ExploreRepository()
+        assert _titles(repository.filter("", team="Sevilla FC")) == ["LaLiga 2024-25"]
+        assert _titles(repository.filter("", team="Real Betis")) == ["LaLiga 2024-25"]
+        assert _titles(repository.filter("", team="Real Madrid")) == ["LaLiga 2023-24", "LaLiga 2024-25"]
+        assert _titles(repository.filter("", competition="LaLiga", season="2023-24", team="Real Madrid")) == [
+            "LaLiga 2023-24"
+        ]
+        assert _titles(repository.filter("", team="Juventus")) == []
