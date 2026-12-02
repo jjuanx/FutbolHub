@@ -6,7 +6,15 @@ from flask_login import current_user
 from splent_framework.repositories.BaseRepository import BaseRepository
 from sqlalchemy import desc
 
-from app.features.dataset.models import Author, DataSet, DOIMapping, DSDownloadRecord, DSMetaData, DSViewRecord
+from app.features.dataset.models import (
+    Author,
+    BaseDataset,
+    DataSet,
+    DOIMapping,
+    DSDownloadRecord,
+    DSMetaData,
+    DSViewRecord,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -62,26 +70,32 @@ class DataSetRepository(BaseRepository):
     def __init__(self):
         super().__init__(DataSet)
 
-    def get_synchronized(self, current_user_id: int) -> DataSet:
+    # The datasets of a user, of every type: the model is ``DataSet`` (UVL), whose queries would hide the
+    # football datasets that share the ``data_set`` table (#18).
+    def get_synchronized(self, current_user_id: int) -> list[BaseDataset]:
         return (
-            self.model.query.join(DSMetaData)
-            .filter(DataSet.user_id == current_user_id, DSMetaData.dataset_doi.isnot(None))
-            .order_by(self.model.created_at.desc())
+            BaseDataset.query.join(DSMetaData)
+            .filter(BaseDataset.user_id == current_user_id, DSMetaData.dataset_doi.isnot(None))
+            .order_by(BaseDataset.created_at.desc())
             .all()
         )
 
-    def get_unsynchronized(self, current_user_id: int) -> DataSet:
+    def get_unsynchronized(self, current_user_id: int) -> list[BaseDataset]:
         return (
-            self.model.query.join(DSMetaData)
-            .filter(DataSet.user_id == current_user_id, DSMetaData.dataset_doi.is_(None))
-            .order_by(self.model.created_at.desc())
+            BaseDataset.query.join(DSMetaData)
+            .filter(BaseDataset.user_id == current_user_id, DSMetaData.dataset_doi.is_(None))
+            .order_by(BaseDataset.created_at.desc())
             .all()
         )
 
-    def get_unsynchronized_dataset(self, current_user_id: int, dataset_id: int) -> DataSet:
+    def get_unsynchronized_dataset(self, current_user_id: int, dataset_id: int) -> Optional[BaseDataset]:
         return (
-            self.model.query.join(DSMetaData)
-            .filter(DataSet.user_id == current_user_id, DataSet.id == dataset_id, DSMetaData.dataset_doi.is_(None))
+            BaseDataset.query.join(DSMetaData)
+            .filter(
+                BaseDataset.user_id == current_user_id,
+                BaseDataset.id == dataset_id,
+                DSMetaData.dataset_doi.is_(None),
+            )
             .first()
         )
 
@@ -109,6 +123,28 @@ class DataSetRepository(BaseRepository):
             .limit(5)
             .all()
         )
+
+
+class BaseDatasetRepository(BaseRepository):
+    """Queries over datasets of every type (UVL and football)."""
+
+    def __init__(self):
+        super().__init__(BaseDataset)
+
+    def get_versions(self, concept_rec_id: int) -> list[BaseDataset]:
+        """Every version that shares the concept, oldest first (#33, #36)."""
+        if concept_rec_id is None:
+            return []
+        return (
+            self.model.query.join(DSMetaData)
+            .filter(DSMetaData.concept_rec_id == concept_rec_id)
+            .order_by(DSMetaData.version_major)
+            .all()
+        )
+
+    def get_latest_version(self, concept_rec_id: int) -> Optional[BaseDataset]:
+        versions = self.get_versions(concept_rec_id)
+        return versions[-1] if versions else None
 
 
 class DOIMappingRepository(BaseRepository):
