@@ -5,11 +5,22 @@ import shutil
 import uuid
 from typing import Optional
 
-from flask import request
+from flask import abort, request
 from splent_framework.services.BaseService import BaseService
+from sqlalchemy.exc import IntegrityError
 
 from app.features.auth.services import AuthenticationService
-from app.features.dataset.models import DataSet, DSMetaData, DSViewRecord
+from app.features.dataset.csv_validator import validate_results_csv, validate_results_files
+from app.features.dataset.models import (
+    Author,
+    BaseDataset,
+    DataSet,
+    DSMetaData,
+    DSMetrics,
+    DSViewRecord,
+    FootballDataSet,
+    PublicationType,
+)
 from app.features.dataset.repositories import (
     AuthorRepository,
     DataSetRepository,
@@ -18,14 +29,20 @@ from app.features.dataset.repositories import (
     DSMetaDataRepository,
     DSViewRecordRepository,
 )
+from app.features.dataset.standings import StandingsService, TeamStats
 from app.features.featuremodel.repositories import FeatureModelRepository, FMMetaDataRepository
+from app.features.hubfile.models import Hubfile
 from app.features.hubfile.repositories import (
     HubfileDownloadRecordRepository,
     HubfileRepository,
     HubfileViewRecordRepository,
 )
+from app.features.resultsfile.models import ResultsFile
 
 logger = logging.getLogger(__name__)
+
+# Hubfile.name is a String(120) column.
+MAX_CSV_FILENAME_LENGTH = 120
 
 
 def calculate_checksum_and_size(file_path):
@@ -61,6 +78,13 @@ class DataSetService(BaseService):
         for feature_model in dataset.feature_models:
             uvl_filename = feature_model.fm_meta_data.uvl_filename
             shutil.move(os.path.join(source_dir, uvl_filename), dest_dir)
+
+    def get_or_404(self, id):
+        """A dataset of any type by id, or a 404. The model of this service only sees UVL datasets."""
+        dataset = BaseDataset.query.get(id)
+        if dataset is None:
+            abort(404)
+        return dataset
 
     def get_synchronized(self, current_user_id: int) -> DataSet:
         return self.repository.get_synchronized(current_user_id)
@@ -167,6 +191,151 @@ class DataSetService(BaseService):
             "filename": filename,
         }
 
+    def save_temp_csv(self, file, current_user) -> dict:
+        """Validate an uploaded results CSV and keep it under the current user's temp folder (#18).
+
+        The file is validated on its own, without a season, because the season is only known when the
+        metadata form is sent; the dates and the files as a whole are checked again in
+        ``upload_football_dataset``. An invalid file is not kept: the result carries ``errors``, one
+        entry per problem with its row (and column when it applies), for the Dropzone to show.
+        """
+        filename = os.path.basename(file.filename or "") if file else ""
+        if not filename.lower().endswith(".csv"):
+            return {"status": "error", "code": 400, "message": "No valid file"}
+        if len(filename) > MAX_CSV_FILENAME_LENGTH:
+            return {
+                "status": "error",
+                "code": 400,
+                "message": f"The file name is too long: at most {MAX_CSV_FILENAME_LENGTH} characters",
+            }
+
+        content = file.read()
+        validation = validate_results_csv(content)
+        if not validation.is_valid:
+            return {
+                "status": "error",
+                "code": 400,
+                "message": "The CSV file is not valid",
+                "errors": [
+                    {"row": error.row, "column": error.column, "message": error.message}
+                    for error in validation.detailed_errors
+                ],
+            }
+
+        temp_folder = current_user.temp_folder()
+        os.makedirs(temp_folder, exist_ok=True)
+
+        base, ext = os.path.splitext(filename)
+        candidate, i = filename, 0
+        while os.path.exists(os.path.join(temp_folder, candidate)):
+            i += 1
+            candidate = f"{base} ({i}){ext}"
+        if len(candidate) > MAX_CSV_FILENAME_LENGTH:
+            return {
+                "status": "error",
+                "code": 400,
+                "message": f"The file name is too long: at most {MAX_CSV_FILENAME_LENGTH} characters",
+            }
+
+        try:
+            with open(os.path.join(temp_folder, candidate), "wb") as target:
+                target.write(content)
+        except OSError as exc:
+            logger.exception("Exception while saving the temporary CSV file: %s", exc)
+            return {"status": "error", "code": 500, "message": "The file could not be saved"}
+
+        return {
+            "status": "ok",
+            "code": 200,
+            "message": "CSV uploaded and validated successfully",
+            "filename": candidate,
+        }
+
+    def upload_football_dataset(self, form, current_user) -> dict:
+        """Create a football dataset from the CSV files in the user's temp folder (#18).
+
+        The files are validated together with the season of the form. Every error carries its file and
+        row, so the user can fix it. The metrics (matches and teams) are computed from the files, and the
+        number of teams of the form must agree with them. Returns the same kind of result dict as
+        ``upload_dataset``. Nothing is sent to Zenodo yet: that is the synchronization of #24.
+        """
+        temp_folder = current_user.temp_folder()
+        filenames = [entry.filename.data for entry in form.results_files]
+        if any(
+            os.path.basename(name) != name or not os.path.isfile(os.path.join(temp_folder, name)) for name in filenames
+        ):
+            return {"status": "error", "code": 400, "message": "Some of the uploaded files no longer exist"}
+
+        validation = validate_results_files(
+            [(name, os.path.join(temp_folder, name)) for name in filenames], season=form.season.data
+        )
+        if not validation.is_valid:
+            return {
+                "status": "error",
+                "code": 400,
+                "message": "The CSV files are not valid",
+                "errors": [error.to_dict() for error in validation.errors],
+            }
+
+        teams = len(validation.teams)
+        if str(form.number_of_teams.data).strip() != str(teams):
+            return {
+                "status": "error",
+                "code": 400,
+                "message": f"You declared {form.number_of_teams.data} teams, but the files contain {teams}",
+            }
+
+        main_author = {
+            "name": f"{current_user.profile.surname}, {current_user.profile.name}",
+            "affiliation": current_user.profile.affiliation,
+            "orcid": current_user.profile.orcid,
+        }
+        try:
+            results_files = []
+            for name in filenames:
+                checksum, size = calculate_checksum_and_size(os.path.join(temp_folder, name))
+                results_files.append(
+                    ResultsFile(
+                        number_of_matches=len(validation.files[name].matches),
+                        files=[Hubfile(name=name, checksum=checksum, size=size)],
+                    )
+                )
+            dsmetadata = DSMetaData(
+                publication_type=PublicationType.OTHER,
+                ds_metrics=DSMetrics(number_of_matches=len(validation.matches), number_of_teams=teams),
+                authors=[Author(**data) for data in [main_author] + form.get_authors()],
+                **form.get_dsmetadata(),
+            )
+            dataset = FootballDataSet(
+                user_id=current_user.id,
+                ds_meta_data=dsmetadata,
+                competition=form.competition.data,
+                country=form.country.data,
+                season=form.season.data,
+                number_of_teams=teams,
+                data_source=form.data_source.data,
+                results_files=results_files,
+            )
+            self.repository.session.add(dataset)
+            self.repository.session.commit()
+        except ValueError as exc:
+            self.repository.session.rollback()
+            return {"status": "error", "code": 400, "message": str(exc)}
+        except Exception as exc:
+            self.repository.session.rollback()
+            logger.exception("Exception while creating the football dataset: %s", exc)
+            return {"status": "error", "code": 500, "message": "The dataset could not be created"}
+
+        dest_dir = os.path.join(
+            os.getenv("WORKING_DIR", ""), "uploads", f"user_{current_user.id}", f"dataset_{dataset.id}"
+        )
+        os.makedirs(dest_dir, exist_ok=True)
+        for name in filenames:
+            shutil.move(os.path.join(temp_folder, name), dest_dir)
+        shutil.rmtree(temp_folder, ignore_errors=True)
+
+        return {"status": "ok", "code": 200, "message": "Everything works!", "dataset_id": dataset.id}
+
     def delete_temp_file(self, filename: str, current_user) -> dict:
         """Remove a previously-uploaded UVL from the user's temp folder."""
         if not filename:
@@ -207,12 +376,20 @@ class DataSetService(BaseService):
 
         if zenodo_data.get("conceptrecid"):
             deposition_id = zenodo_data.get("id")
-            # Zenodo sends conceptrecid as a string; it groups every version of the dataset (#33).
-            self.update_dsmetadata(
-                dataset.ds_meta_data_id,
-                deposition_id=deposition_id,
-                concept_rec_id=int(zenodo_data["conceptrecid"]),
-            )
+            try:
+                # Zenodo sends conceptrecid as a string; it groups every version of the dataset (#33).
+                self.update_dsmetadata(
+                    dataset.ds_meta_data_id,
+                    deposition_id=deposition_id,
+                    concept_rec_id=int(zenodo_data["conceptrecid"]),
+                )
+            except (ValueError, IntegrityError) as exc:
+                # Not a number, or already stored (Fakenodo restarts its ids when its store is cleared).
+                # Keep the dataset local and do not publish a deposition that cannot be tracked.
+                self.dsmetadata_repository.session.rollback()
+                logger.exception("Exception while storing the Zenodo concept: %s", exc)
+                msg = "the dataset was saved, but its Zenodo concept is invalid or already in use"
+                return {"status": "partial", "code": 200, "message": msg}
             try:
                 for feature_model in dataset.feature_models:
                     zenodo.upload_file(dataset, deposition_id, feature_model)
@@ -264,6 +441,10 @@ class DataSetService(BaseService):
     def get_uvlhub_doi(self, dataset: DataSet) -> str:
         domain = os.getenv("DOMAIN", "localhost")
         return f"http://{domain}/doi/{dataset.ds_meta_data.dataset_doi}"
+
+    def get_standings(self, dataset_or_sources) -> list[TeamStats]:
+        """Calcula la clasificación y estadísticas por equipo para un dataset o lista de CSVs."""
+        return StandingsService().calculate(dataset_or_sources)
 
 
 class AuthorService(BaseService):
