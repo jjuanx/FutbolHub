@@ -42,6 +42,10 @@
                     </div>
                 </div>
                 <p class="text-secondary">{{ dataset.created_at.strftime('%B %d, %Y at %I:%M %p') }}</p>
+                <p class="text-secondary mb-2">
+                    <span class="me-3"><i data-feather="download" class="align-middle"></i> {{ dataset.get_downloads_count() }} downloads</span>
+                    <span><i data-feather="eye" class="align-middle"></i> {{ dataset.get_views_count() }} views</span>
+                </p>
 
                 <div class="row mb-4">
 
