@@ -283,3 +283,95 @@ def test_search_filters_by_multi_tags_metrics_and_domain_combined(test_app, test
     )
     assert res.status_code == 200
     assert [d["title"] for d in res.get_json()] == ["LaLiga 2024-25"]
+
+
+def test_opening_url_with_filters_restores_form_fields_and_returns_same_results(
+    test_app, test_client, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    _seed_corpus(test_app)
+    with test_app.app_context():
+        metrics = DSMetrics(number_of_matches=380, number_of_teams=20)
+        db.session.add(metrics)
+        db.session.flush()
+        meta = DSMetaData(
+            title="LaLiga 2024-25",
+            description="Temporada LaLiga",
+            publication_type=PublicationType.JOURNAL_ARTICLE,
+            dataset_doi="10.1234/laliga",
+            tags="laliga,espana",
+            ds_metrics_id=metrics.id,
+        )
+        db.session.add(meta)
+        db.session.flush()
+        db.session.add(Author(name="Alice Doe", affiliation="US", ds_meta_data_id=meta.id))
+        fds = FootballDataSet(
+            user_id=_owner().id,
+            ds_meta_data_id=meta.id,
+            created_at=datetime(2024, 6, 15),
+            competition="LaLiga",
+            season="2024-25",
+            country="España",
+            number_of_teams=20,
+            data_source="https://laliga.com",
+        )
+        db.session.add(fds)
+        db.session.flush()
+        rf = ResultsFile(data_set_id=fds.id, number_of_matches=380)
+        db.session.add(rf)
+        db.session.flush()
+        db.session.add(Hubfile(name="j1.csv", checksum="abc", size=100, results_file_id=rf.id))
+        db.session.commit()
+
+        ds_dir = tmp_path / "uploads" / f"user_{fds.user_id}" / f"dataset_{fds.id}"
+        ds_dir.mkdir(parents=True, exist_ok=True)
+        (ds_dir / "j1.csv").write_text(
+            "jornada,fecha,local,visitante,goles_local,goles_visitante\n" "1,2024-08-15,Sevilla FC,Real Betis,2,1\n",
+            encoding="utf-8",
+        )
+        db.session.remove()
+
+    query_string = (
+        "query=LaLiga&publication_type=article&tags=laliga,espana&author=Alice"
+        "&date_from=2024-06-01&date_to=2024-06-30&competition=LaLiga"
+        "&season=2024-25&country=España&team=Sevilla+FC"
+        "&min_matches=300&max_matches=400&min_teams=18&max_teams=20&sorting=oldest"
+    )
+
+    page_res = test_client.get(f"/explore?{query_string}")
+    assert page_res.status_code == 200
+    html = page_res.data.decode("utf-8")
+    assert 'value="LaLiga"' in html
+    assert 'value="laliga,espana"' in html
+    assert 'value="Alice"' in html
+    assert 'value="2024-25"' in html
+    assert 'value="Sevilla FC"' in html
+    assert 'value="300"' in html
+
+    json_payload = {
+        "query": "LaLiga",
+        "publication_type": "article",
+        "tags": ["laliga", "espana"],
+        "author": "Alice",
+        "date_from": "2024-06-01",
+        "date_to": "2024-06-30",
+        "competition": "LaLiga",
+        "season": "2024-25",
+        "country": "España",
+        "team": "Sevilla FC",
+        "min_matches": 300,
+        "max_matches": 400,
+        "min_teams": 18,
+        "max_teams": 20,
+        "sorting": "oldest",
+    }
+    post_res = test_client.post("/explore", json=json_payload)
+    url_get_res = test_client.get(f"/explore?{query_string}&format=json")
+    url_post_res = test_client.post(f"/explore?{query_string}")
+
+    assert post_res.status_code == 200
+    assert url_get_res.status_code == 200
+    assert url_post_res.status_code == 200
+    assert url_get_res.get_json() == post_res.get_json()
+    assert url_post_res.get_json() == post_res.get_json()
+    assert [d["title"] for d in url_get_res.get_json()] == ["LaLiga 2024-25"]
