@@ -208,13 +208,22 @@ class DataSetService(BaseService):
 
         if zenodo_data.get("conceptrecid"):
             deposition_id = zenodo_data.get("id")
-            self.update_dsmetadata(dataset.ds_meta_data_id, deposition_id=deposition_id)
+            # Zenodo sends conceptrecid as a string; it groups every version of the dataset (#33).
+            self.update_dsmetadata(
+                dataset.ds_meta_data_id,
+                deposition_id=deposition_id,
+                concept_rec_id=int(zenodo_data["conceptrecid"]),
+            )
             try:
                 for feature_model in dataset.feature_models:
                     zenodo.upload_file(dataset, deposition_id, feature_model)
                 zenodo.publish_deposition(deposition_id)
-                deposition_doi = zenodo.get_doi(deposition_id)
-                self.update_dsmetadata(dataset.ds_meta_data_id, dataset_doi=deposition_doi)
+                deposition = zenodo.get_deposition(deposition_id)
+                self.update_dsmetadata(
+                    dataset.ds_meta_data_id,
+                    dataset_doi=deposition.get("doi"),
+                    dataset_concept_doi=deposition.get("conceptdoi"),
+                )
             except Exception as exc:
                 msg = f"could not upload feature models to Zenodo and update DOI: {exc}"
                 # The local dataset already exists; surface a 200 with a warning.

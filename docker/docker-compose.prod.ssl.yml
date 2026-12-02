@@ -30,7 +30,7 @@ services:
     container_name: mariadb_container
     env_file:
       - ../.env
-    image: mariadb:12.0.2
+    image: mariadb:10.7.4
     command: --default-authentication-plugin=mysql_native_password
     restart: always
     # Reachable from the other containers by service name; deliberately not

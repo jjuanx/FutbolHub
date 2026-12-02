@@ -1,14 +1,38 @@
 import os
 import shutil
-from datetime import datetime, timezone
+import uuid
+from datetime import datetime, timedelta, timezone
 
 from dotenv import load_dotenv
 from splent_framework.seeders.BaseSeeder import BaseSeeder
 
 from app.features.auth.models import User
-from app.features.dataset.models import Author, DataSet, DSMetaData, DSMetrics, PublicationType
+from app.features.dataset.models import (
+    Author,
+    BaseDataset,
+    DataSet,
+    DSDownloadRecord,
+    DSMetaData,
+    DSMetrics,
+    DSViewRecord,
+    PublicationType,
+)
 from app.features.featuremodel.models import FeatureModel, FMMetaData
 from app.features.hubfile.models import Hubfile
+
+# Downloads per dataset: (last week, from 8 to 30 days ago, older than a month). The weekly and the
+# monthly totals are all different, so each ranking of #211 has its own, unambiguous order.
+ACTIVITY_PROFILES = [
+    (12, 2, 3),
+    (1, 20, 0),
+    (9, 4, 25),
+    (3, 14, 1),
+    (7, 1, 6),
+    (0, 11, 2),
+    (5, 10, 0),
+    (2, 8, 4),
+]
+VIEWS_PER_DOWNLOAD = 2
 
 
 class DataSetSeeder(BaseSeeder):
@@ -122,3 +146,33 @@ class DataSetSeeder(BaseSeeder):
                 feature_model_id=feature_model.id,
             )
             self.seed([uvl_file])
+
+
+def activity_dates(profile_index, now):
+    """Download dates of one dataset, spread inside each window and away from its limits."""
+    last_week, last_month, older = ACTIVITY_PROFILES[profile_index % len(ACTIVITY_PROFILES)]
+    days_ago = [1 + i % 5 for i in range(last_week)]
+    days_ago += [10 + i % 16 for i in range(last_month)]
+    days_ago += [40 + (i * 23) % 140 for i in range(older)]
+    return [now - timedelta(days=days) for days in days_ago]
+
+
+class DatasetActivitySeeder(BaseSeeder):
+    """Downloads and views with varied dates for every dataset, whatever its type (#214, #211)."""
+
+    priority = 4  # after every dataset seeder
+
+    def run(self):
+        now = datetime.now(timezone.utc).replace(tzinfo=None)  # the columns store naive UTC
+        downloads, views = [], []
+        for index, dataset in enumerate(BaseDataset.query.order_by(BaseDataset.id).all()):
+            for date in activity_dates(index, now):
+                downloads.append(
+                    DSDownloadRecord(dataset_id=dataset.id, download_date=date, download_cookie=str(uuid.uuid4()))
+                )
+                views += [
+                    DSViewRecord(dataset_id=dataset.id, view_date=date, view_cookie=str(uuid.uuid4()))
+                    for _ in range(VIEWS_PER_DOWNLOAD)
+                ]
+        self.seed(downloads)
+        self.seed(views)
