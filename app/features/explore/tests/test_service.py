@@ -10,6 +10,7 @@ from app.features.dataset.models import (
     Author,
     DataSet,
     DSMetaData,
+    DSMetrics,
     FootballDataSet,
     PublicationType,
 )
@@ -162,3 +163,54 @@ def test_filter_forwards_domain_filters_to_the_repository(test_app, clean_databa
 
         service = ExploreService()
         assert _titles(service.filter(competition="LaLiga", season="2024-25", country="España")) == ["LaLiga 2024-25"]
+
+
+def test_filter_forwards_tags_metrics_and_domain_filters_combined(test_app, clean_database):
+    with test_app.app_context():
+        _seed_corpus()
+        metrics = DSMetrics(number_of_matches=380, number_of_teams=20)
+        db.session.add(metrics)
+        db.session.flush()
+        meta = DSMetaData(
+            title="LaLiga 2024-25",
+            description="Temporada LaLiga",
+            publication_type=PublicationType.JOURNAL_ARTICLE,
+            dataset_doi="10.1234/laliga",
+            tags="laliga,espana",
+            ds_metrics_id=metrics.id,
+        )
+        db.session.add(meta)
+        db.session.flush()
+        db.session.add(Author(name="Juan Perez", affiliation="US", ds_meta_data_id=meta.id))
+        fds = FootballDataSet(
+            user_id=_owner().id,
+            ds_meta_data_id=meta.id,
+            created_at=datetime(2024, 6, 1),
+            competition="LaLiga",
+            season="2024-25",
+            country="España",
+            number_of_teams=20,
+            data_source="https://laliga.com",
+        )
+        db.session.add(fds)
+        db.session.flush()
+        rf = ResultsFile(data_set_id=fds.id, number_of_matches=380)
+        db.session.add(rf)
+        db.session.flush()
+        db.session.add(Hubfile(name="j1.csv", checksum="abc", size=100, results_file_id=rf.id))
+        db.session.commit()
+        db.session.remove()
+
+        service = ExploreService()
+        assert _titles(
+            service.filter(
+                tags="laliga, premier",
+                competition="LaLiga",
+                season="2024-25",
+                country="España",
+                min_matches=350,
+                max_matches=400,
+                min_teams=20,
+                max_teams=20,
+            )
+        ) == ["LaLiga 2024-25"]

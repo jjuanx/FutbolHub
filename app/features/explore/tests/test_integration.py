@@ -10,6 +10,7 @@ from app.features.dataset.models import (
     Author,
     DataSet,
     DSMetaData,
+    DSMetrics,
     FootballDataSet,
     PublicationType,
 )
@@ -97,6 +98,11 @@ def test_explore_page_renders_the_search_form(test_client):
     assert b'name="season"' in response.data
     assert b'name="country"' in response.data
     assert b'name="team"' in response.data
+    assert b'name="tags"' in response.data
+    assert b'name="min_matches"' in response.data
+    assert b'name="max_matches"' in response.data
+    assert b'name="min_teams"' in response.data
+    assert b'name="max_teams"' in response.data
 
 
 def test_search_returns_only_the_matching_datasets(test_app, test_client):
@@ -215,3 +221,65 @@ def test_search_filters_by_competition_season_country_and_team(test_app, test_cl
     )
     assert response.status_code == 200
     assert [d["title"] for d in response.get_json()] == ["LaLiga 2024-25"]
+
+
+def test_search_filters_by_multi_tags_metrics_and_domain_combined(test_app, test_client, tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    _seed_corpus(test_app)
+    with test_app.app_context():
+        metrics = DSMetrics(number_of_matches=380, number_of_teams=20)
+        db.session.add(metrics)
+        db.session.flush()
+        meta = DSMetaData(
+            title="LaLiga 2024-25",
+            description="Temporada LaLiga",
+            publication_type=PublicationType.JOURNAL_ARTICLE,
+            dataset_doi="10.1234/laliga",
+            tags="laliga,espana",
+            ds_metrics_id=metrics.id,
+        )
+        db.session.add(meta)
+        db.session.flush()
+        db.session.add(Author(name="Juan Perez", affiliation="US", ds_meta_data_id=meta.id))
+        fds = FootballDataSet(
+            user_id=_owner().id,
+            ds_meta_data_id=meta.id,
+            created_at=datetime(2024, 6, 1),
+            competition="LaLiga",
+            season="2024-25",
+            country="España",
+            number_of_teams=20,
+            data_source="https://laliga.com",
+        )
+        db.session.add(fds)
+        db.session.flush()
+        rf = ResultsFile(data_set_id=fds.id, number_of_matches=380)
+        db.session.add(rf)
+        db.session.flush()
+        db.session.add(Hubfile(name="j1.csv", checksum="abc", size=100, results_file_id=rf.id))
+        db.session.commit()
+
+        ds_dir = tmp_path / "uploads" / f"user_{fds.user_id}" / f"dataset_{fds.id}"
+        ds_dir.mkdir(parents=True, exist_ok=True)
+        (ds_dir / "j1.csv").write_text(
+            "jornada,fecha,local,visitante,goles_local,goles_visitante\n" "1,2024-08-15,Sevilla FC,Real Betis,2,1\n",
+            encoding="utf-8",
+        )
+        db.session.remove()
+
+    res = test_client.post(
+        "/explore",
+        json={
+            "tags": "laliga, premier",
+            "competition": "LaLiga",
+            "season": "2024-25",
+            "country": "España",
+            "team": "Sevilla FC",
+            "min_matches": 350,
+            "max_matches": 400,
+            "min_teams": 20,
+            "max_teams": 20,
+        },
+    )
+    assert res.status_code == 200
+    assert [d["title"] for d in res.get_json()] == ["LaLiga 2024-25"]

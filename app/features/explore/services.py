@@ -20,6 +20,10 @@ class ExploreService(BaseService):
         season="",
         country="",
         team="",
+        min_matches=None,
+        max_matches=None,
+        min_teams=None,
+        max_teams=None,
         **kwargs,
     ):
         return self.repository.filter(
@@ -34,5 +38,9 @@ class ExploreService(BaseService):
             season=season,
             country=country,
             team=team,
+            min_matches=min_matches,
+            max_matches=max_matches,
+            min_teams=min_teams,
+            max_teams=max_teams,
             **kwargs,
         )

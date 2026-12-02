@@ -10,6 +10,7 @@ from app.features.dataset.models import (
     Author,
     DataSet,
     DSMetaData,
+    DSMetrics,
     FootballDataSet,
     PublicationType,
 )
@@ -287,6 +288,7 @@ def _make_football_dataset(
     season="2024-25",
     country="España",
     number_of_teams=20,
+    number_of_matches=None,
     author_name="Football Author",
     tags="football",
     created_at=None,
@@ -294,12 +296,22 @@ def _make_football_dataset(
     csv_content=None,
     base_upload_dir=None,
 ):
+    ds_metrics = None
+    if number_of_matches is not None:
+        ds_metrics = DSMetrics(
+            number_of_matches=number_of_matches,
+            number_of_teams=number_of_teams,
+        )
+        db.session.add(ds_metrics)
+        db.session.flush()
+
     ds_meta_data = DSMetaData(
         title=title,
         description=f"{competition} {season}",
         publication_type=PublicationType.JOURNAL_ARTICLE,
         dataset_doi="10.1234/football",
         tags=tags,
+        ds_metrics_id=ds_metrics.id if ds_metrics is not None else None,
     )
     db.session.add(ds_meta_data)
     db.session.flush()
@@ -413,3 +425,190 @@ def test_team_filter_and_combinations_with_domain_filters(test_app, clean_databa
             "LaLiga 2023-24"
         ]
         assert _titles(repository.filter("", team="Juventus")) == []
+
+
+def test_multi_tags_from_form_string_list_and_invalid_inputs(test_app, clean_database):
+    with test_app.app_context():
+        _seed_corpus()
+        db.session.remove()
+        repository = ExploreRepository()
+
+        assert _titles(repository.filter("", tags="automotive, finance")) == ["Home Banking", "Car Configurator"]
+        assert _titles(repository.filter("", tags=["iot, finance"])) == ["Home Banking", "Smart Home"]
+        assert _titles(repository.filter("", tags="   ,  ")) == ["Home Banking", "Car Configurator", "Smart Home"]
+        assert _titles(repository.filter("", tags=True)) == ["Home Banking", "Car Configurator", "Smart Home"]
+
+
+def test_metrics_filters_persist_after_session_remove_and_do_not_match_uvl_metrics(test_app, clean_database):
+    with test_app.app_context():
+        _seed_corpus()
+        smart_home = DataSet.query.filter(DataSet.ds_meta_data.has(title="Smart Home")).first()
+        uvl_metrics = DSMetrics(number_of_models="50", number_of_features="20")
+        db.session.add(uvl_metrics)
+        db.session.flush()
+        smart_home.ds_meta_data.ds_metrics_id = uvl_metrics.id
+        db.session.commit()
+
+        _make_football_dataset(
+            title="Bundesliga 2024-25",
+            competition="Bundesliga",
+            season="2024-25",
+            country="Germany",
+            tags="bundesliga,europe",
+            number_of_matches=306,
+            number_of_teams=18,
+            created_at=datetime(2024, 6, 1),
+        )
+        _make_football_dataset(
+            title="LaLiga 2024-25",
+            competition="LaLiga",
+            season="2024-25",
+            country="España",
+            tags="laliga,europe",
+            number_of_matches=380,
+            number_of_teams=20,
+            created_at=datetime(2024, 6, 2),
+        )
+        _make_football_dataset(
+            title="Segunda 2024-25",
+            competition="Segunda División",
+            season="2024-25",
+            country="España",
+            tags="segunda,espana",
+            number_of_matches=462,
+            number_of_teams=22,
+            created_at=datetime(2024, 6, 3),
+        )
+        db.session.remove()
+
+        repository = ExploreRepository()
+
+        # UVL con number_of_models="50" no aparece al filtrar min_matches=40 ni min_teams=10
+        assert "Smart Home" not in _titles(repository.filter("", min_matches=40))
+        assert "Smart Home" not in _titles(repository.filter("", min_teams=10))
+
+        # Límites de nº de partidos (306, 380, 462)
+        assert _titles(repository.filter("", min_matches=380)) == ["Segunda 2024-25", "LaLiga 2024-25"]
+        assert _titles(repository.filter("", max_matches=380)) == ["LaLiga 2024-25", "Bundesliga 2024-25"]
+        assert _titles(repository.filter("", min_matches=380, max_matches=380)) == ["LaLiga 2024-25"]
+
+        # Límites de nº de equipos (18, 20, 22)
+        assert _titles(repository.filter("", min_teams=20)) == ["Segunda 2024-25", "LaLiga 2024-25"]
+        assert _titles(repository.filter("", max_teams=20)) == ["LaLiga 2024-25", "Bundesliga 2024-25"]
+        assert _titles(repository.filter("", min_teams=20, max_teams=20)) == ["LaLiga 2024-25"]
+
+
+def test_metrics_filters_boundary_and_invalid_values(test_app, clean_database):
+    with test_app.app_context():
+        _make_football_dataset(
+            title="LaLiga 2024-25",
+            number_of_matches=380,
+            number_of_teams=20,
+        )
+        db.session.remove()
+        repository = ExploreRepository()
+
+        assert repository.filter("", min_matches=400, max_matches=300) == []
+        assert repository.filter("", min_teams=22, max_teams=18) == []
+        assert repository.filter("", max_matches=-1) == []
+        assert repository.filter("", max_teams=-1) == []
+        assert _titles(
+            repository.filter(
+                "",
+                min_matches="",
+                max_matches="no-num",
+                min_teams=None,
+                max_teams=False,
+            )
+        ) == ["LaLiga 2024-25"]
+
+
+def test_tags_and_metrics_combine_with_domain_filters(test_app, clean_database, tmp_path, monkeypatch):
+    """Combina etiquetas múltiples y métricas con competición, temporada, país y equipo."""
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    with test_app.app_context():
+        _make_football_dataset(
+            title="LaLiga 2024-25",
+            competition="LaLiga",
+            season="2024-25",
+            country="España",
+            tags="primera,espana",
+            number_of_matches=380,
+            number_of_teams=20,
+            created_at=datetime(2024, 6, 1),
+            base_upload_dir=tmp_path,
+            csv_content=(
+                "jornada,fecha,local,visitante,goles_local,goles_visitante\n" "1,2024-08-15,Sevilla FC,Real Betis,2,1\n"
+            ),
+        )
+        _make_football_dataset(
+            title="LaLiga 2023-24",
+            competition="LaLiga",
+            season="2023-24",
+            country="España",
+            tags="primera,historico",
+            number_of_matches=380,
+            number_of_teams=20,
+            created_at=datetime(2024, 6, 2),
+            base_upload_dir=tmp_path,
+            csv_content=(
+                "jornada,fecha,local,visitante,goles_local,goles_visitante\n"
+                "1,2023-08-15,Sevilla FC,Valencia CF,1,0\n"
+            ),
+        )
+        _make_football_dataset(
+            title="Segunda 2024-25",
+            competition="Segunda División",
+            season="2024-25",
+            country="España",
+            tags="segunda,espana",
+            number_of_matches=462,
+            number_of_teams=22,
+            created_at=datetime(2024, 6, 3),
+            base_upload_dir=tmp_path,
+            csv_content=(
+                "jornada,fecha,local,visitante,goles_local,goles_visitante\n" "1,2024-08-15,Málaga CF,Cádiz CF,1,1\n"
+            ),
+        )
+        db.session.remove()
+
+        repository = ExploreRepository()
+
+        # Etiquetas + país + métricas (equipos y partidos)
+        assert _titles(
+            repository.filter(
+                "",
+                tags="primera, segunda",
+                country="España",
+                min_matches=350,
+                max_matches=400,
+                min_teams=20,
+                max_teams=20,
+            )
+        ) == ["LaLiga 2023-24", "LaLiga 2024-25"]
+
+        # Etiquetas + métricas + competición + temporada + equipo
+        assert _titles(
+            repository.filter(
+                "",
+                tags="primera, segunda",
+                competition="LaLiga",
+                season="2024-25",
+                country="España",
+                team="Sevilla FC",
+                min_matches=300,
+                max_teams=20,
+            )
+        ) == ["LaLiga 2024-25"]
+
+        # Combinación sin resultados cuando el equipo no está en el dataset que cumple las métricas
+        assert (
+            repository.filter(
+                "",
+                tags="segunda",
+                country="España",
+                min_matches=400,
+                team="Sevilla FC",
+            )
+            == []
+        )

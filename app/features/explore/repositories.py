@@ -5,7 +5,7 @@ from pathlib import Path
 
 import unidecode
 from splent_framework.repositories.BaseRepository import BaseRepository
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 
 from app.features.dataset.csv_validator import validate_results_csv
 from app.features.dataset.models import (
@@ -14,6 +14,7 @@ from app.features.dataset.models import (
     DataSet,
     DatasetType,
     DSMetaData,
+    DSMetrics,
     FootballDataSet,
     PublicationType,
 )
@@ -29,6 +30,40 @@ def _clean_str(value) -> str:
 
 def _norm(value) -> str:
     return unidecode.unidecode(_clean_str(value)).lower()
+
+
+def _parse_int(value) -> int | None:
+    """Convierte un valor entero (int o str numérico); devuelve ``None`` si está vacío o no es entero."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
+def _parse_tags(raw_tags) -> list[str]:
+    """Normaliza una lista de etiquetas o una cadena separada por comas."""
+    if not raw_tags or isinstance(raw_tags, bool):
+        return []
+    if isinstance(raw_tags, str):
+        return [t.strip() for t in raw_tags.split(",") if t.strip()]
+    if isinstance(raw_tags, (list, tuple, set)):
+        parsed = []
+        for item in raw_tags:
+            if isinstance(item, str):
+                parsed.extend(t.strip() for t in item.split(",") if t.strip())
+            elif item is not None and not isinstance(item, bool):
+                cleaned = str(item).strip()
+                if cleaned:
+                    parsed.append(cleaned)
+        return parsed
+    return []
 
 
 def _parse_date_boundary(value, end_of_day: bool = False) -> datetime | None:
@@ -111,9 +146,13 @@ class ExploreRepository(BaseRepository):
         season="",
         country="",
         team="",
+        min_matches=None,
+        max_matches=None,
+        min_teams=None,
+        max_teams=None,
         **kwargs,
     ):
-        """Filtra datasets (UVL y fútbol) por texto, metadatos comunes y filtros de dominio de fútbol."""
+        """Filtra datasets (UVL y fútbol) por texto, etiquetas, autor, fechas, dominio y métricas."""
         normalized_query = _norm(query)
         cleaned_query = re.sub(r'[,.":\'()\[\]^;!¡¿?]', "", normalized_query)
 
@@ -137,6 +176,7 @@ class ExploreRepository(BaseRepository):
         datasets = (
             self.model.query.join(BaseDataset.ds_meta_data)
             .join(DSMetaData.authors)
+            .outerjoin(DSMetaData.ds_metrics)
             .outerjoin(DataSet.feature_models)
             .outerjoin(FeatureModel.fm_meta_data)
             .outerjoin(FootballDataSet.results_files)
@@ -156,8 +196,9 @@ class ExploreRepository(BaseRepository):
             if matching_type is not None:
                 datasets = datasets.filter(DSMetaData.publication_type == matching_type.name)
 
-        if tags:
-            datasets = datasets.filter(or_(*(DSMetaData.tags.ilike(f"%{tag}%") for tag in tags)))
+        parsed_tags = _parse_tags(tags)
+        if parsed_tags:
+            datasets = datasets.filter(or_(*(DSMetaData.tags.ilike(f"%{tag}%") for tag in parsed_tags)))
 
         start_dt = _parse_date_boundary(date_from, end_of_day=False)
         end_dt = _parse_date_boundary(date_to, end_of_day=True)
@@ -181,6 +222,22 @@ class ExploreRepository(BaseRepository):
         team_term = _norm(team)
         if team_term:
             datasets = datasets.filter(BaseDataset.dataset_type == DatasetType.FOOTBALL.value)
+
+        min_m = _parse_int(min_matches)
+        max_m = _parse_int(max_matches)
+        min_t = _parse_int(min_teams)
+        max_t = _parse_int(max_teams)
+
+        if min_m is not None:
+            datasets = datasets.filter(DSMetrics.number_of_matches >= min_m)
+        if max_m is not None:
+            datasets = datasets.filter(DSMetrics.number_of_matches <= max_m)
+
+        teams_col = func.coalesce(DSMetrics.number_of_teams, FootballDataSet.number_of_teams)
+        if min_t is not None:
+            datasets = datasets.filter(teams_col >= min_t)
+        if max_t is not None:
+            datasets = datasets.filter(teams_col <= max_t)
 
         if sorting == "oldest":
             datasets = datasets.order_by(self.model.created_at.asc())

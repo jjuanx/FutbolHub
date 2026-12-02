@@ -32,26 +32,32 @@ function send_query() {
         ['input', 'change'].forEach(eventType => filter.addEventListener(eventType, () => {
             const csrfToken = document.getElementById('csrf_token').value;
 
-            const authorInput = document.querySelector('#author');
-            const dateFromInput = document.querySelector('#date_from');
-            const dateToInput = document.querySelector('#date_to');
-            const competitionInput = document.querySelector('#competition');
-            const seasonInput = document.querySelector('#season');
-            const countryInput = document.querySelector('#country');
-            const teamInput = document.querySelector('#team');
+            const getVal = (id) => {
+                const el = document.getElementById(id);
+                return el ? el.value : '';
+            };
+            const rawTags = getVal('tags');
+            const tagsList = rawTags
+                ? rawTags.split(',').map(t => t.trim()).filter(Boolean)
+                : [];
 
             const searchCriteria = {
                 csrf_token: csrfToken,
                 query: document.querySelector('#query').value,
                 publication_type: document.querySelector('#publication_type').value,
                 sorting: document.querySelector('[name="sorting"]:checked').value,
-                author: authorInput ? authorInput.value : '',
-                date_from: dateFromInput ? dateFromInput.value : '',
-                date_to: dateToInput ? dateToInput.value : '',
-                competition: competitionInput ? competitionInput.value : '',
-                season: seasonInput ? seasonInput.value : '',
-                country: countryInput ? countryInput.value : '',
-                team: teamInput ? teamInput.value : '',
+                tags: tagsList,
+                author: getVal('author'),
+                date_from: getVal('date_from'),
+                date_to: getVal('date_to'),
+                competition: getVal('competition'),
+                season: getVal('season'),
+                country: getVal('country'),
+                team: getVal('team'),
+                min_matches: getVal('min_matches'),
+                max_matches: getVal('max_matches'),
+                min_teams: getVal('min_teams'),
+                max_teams: getVal('max_teams'),
             };
 
             console.log(document.querySelector('#publication_type').value);
@@ -184,8 +190,22 @@ function formatDate(dateString) {
 }
 
 function set_tag_as_query(tagName) {
+    const cleanTag = tagName.trim();
+    const tagsInput = document.getElementById('tags');
+    if (tagsInput) {
+        const currentTags = tagsInput.value
+            .split(',')
+            .map(t => t.trim())
+            .filter(Boolean);
+        if (!currentTags.includes(cleanTag)) {
+            currentTags.push(cleanTag);
+        }
+        tagsInput.value = currentTags.join(', ');
+        tagsInput.dispatchEvent(new Event('input', {bubbles: true}));
+        return;
+    }
     const queryInput = document.getElementById('query');
-    queryInput.value = tagName.trim();
+    queryInput.value = cleanTag;
     queryInput.dispatchEvent(new Event('input', {bubbles: true}));
 }
 
@@ -226,7 +246,20 @@ function clearFilters() {
         // option.dispatchEvent(new Event('input', {bubbles: true}));
     });
 
-    ['#author', '#date_from', '#date_to', '#competition', '#season', '#country', '#team'].forEach(selector => {
+    [
+        '#tags',
+        '#author',
+        '#date_from',
+        '#date_to',
+        '#competition',
+        '#season',
+        '#country',
+        '#team',
+        '#min_matches',
+        '#max_matches',
+        '#min_teams',
+        '#max_teams',
+    ].forEach(selector => {
         const el = document.querySelector(selector);
         if (el) el.value = "";
     });
