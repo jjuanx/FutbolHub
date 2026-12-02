@@ -15,10 +15,12 @@ corresponde a la issue #9.
 En filess.io, crear una base MariaDB y guardar sus datos de conexión en el
 panel de Render. Usar el host y el puerto que indique el proveedor; no asumir
 que el puerto externo es 3306. El equipo aceptó MariaDB 10.7.4 en la #51,
-corrigiendo el acuerdo inicial de MariaDB 12. Comprobar la versión de la
-base asignada con `SELECT VERSION()` desde una conexión autenticada.
-La [evidencia del 30/11](evidencias/render-2026-11-30.md) registra el soporte
-TLS observado y una diferencia entre el saludo del endpoint y el panel.
+corrigiendo el acuerdo inicial de MariaDB 12. El 02/12/2026 Manuel confirmó
+mediante `SELECT VERSION()` autenticado que la base de producción informa
+11.6.2. La diferencia y el seguimiento TLS quedan registrados en
+[#52](https://github.com/jjuanx/FutbolHub/issues/52) y en la
+[evidencia](evidencias/render-2026-11-30.md); aquí no se cambian las imágenes
+ni el acuerdo de versiones.
 
 La aplicación necesita permisos para aplicar las migraciones de su propia
 base de datos. No necesita la contraseña del usuario root del servidor.
@@ -90,12 +92,12 @@ Gunicorn y dos despliegues Live el 29/11/2026. El 30/11/2026 se comprobó HTTPS
 200 en la portada y TLS 1.3 en el endpoint de filess.io con certificado válido,
 sin autenticación SQL. Véase la [evidencia detallada](evidencias/render-2026-11-30.md).
 
-Manuel confirmó que el servicio despliega `main` y que ya compartió el Deploy
-Hook por privado. Pendiente del panel: SHA exacto desplegado, confirmación de
-Auto-Deploy Off y Health Check Path `/`; del propietario, confirmar que guardó
-el hook como secreto para la #9. También falta coordinar el uso de TLS con
-la #51 y confirmar la versión SQL de la base asignada. La #8 necesita revisión
-registrada e integración con CI verde antes de cerrarse.
+El 02/12/2026 Manuel confirmó: despliegue Live de `main` en
+`9ba167f67c115161c08a16ff78f645006aa1ea3a`, Auto-Deploy Off y Health Check Path
+`/` guardados, versión SQL autenticada 11.6.2 y confirmación de su compañero
+de que el hook está guardado como secreto. El seguimiento de TLS se separa
+en #52. La #8 necesita registrar la corrección de la revisión e integrarse
+con CI verde antes de cerrarse.
 
 ## Referencias
 
