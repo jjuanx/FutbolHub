@@ -5,6 +5,7 @@ file endpoints) as well as the ``/api/v1/datasets`` REST resource.
 """
 
 import io
+import zipfile
 from datetime import datetime, timezone
 
 import pytest
@@ -409,3 +410,74 @@ def test_a_new_football_dataset_shows_up_in_my_datasets_and_can_be_downloaded(te
     download = test_client.get(f"/dataset/download/{dataset_id}")
     assert download.status_code == 200
     assert download.mimetype == "application/zip"
+
+
+# ── ZIP upload (#30) ────────────────────────────────────────────────────────
+
+
+def _zip_with(entries):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, content in entries.items():
+            archive.writestr(zipfile.ZipInfo(name), content)
+    return buffer.getvalue()
+
+
+_CSV_HEADER = "jornada,fecha,local,visitante,goles_local,goles_visitante"
+
+
+def test_temp_zip_upload_unpacks_its_csv_files_and_each_can_be_deleted(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+    archive = _zip_with(
+        {
+            "ida.csv": f"{_CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,1,1\n",
+            "vuelta.csv": f"{_CSV_HEADER}\n20,2025-01-17,Getafe,Athletic,0,2\n",
+            "leeme.txt": "notas",
+        }
+    )
+
+    upload = test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(archive), "temporada.zip")},
+        content_type="multipart/form-data",
+    )
+
+    assert upload.status_code == 200
+    payload = upload.get_json()
+    assert payload["filenames"] == ["ida.csv", "vuelta.csv"]
+    assert payload["skipped"] == ["leeme.txt"]
+    for name in payload["filenames"]:
+        assert test_client.post("/dataset/file/delete", json={"file": name}).status_code == 200
+
+
+def test_temp_zip_upload_reports_the_file_and_row_of_an_invalid_csv(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+    archive = _zip_with({"rota.csv": f"{_CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,x,1\n"})
+
+    response = test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(archive), "temporada.zip")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 400
+    error = response.get_json()["errors"][0]
+    assert (error["file"], error["row"]) == ("rota.csv", 2)
+
+
+def test_temp_zip_upload_rejects_a_zip_slip_archive(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+    archive = _zip_with({"../evil.csv": f"{_CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,1,1\n"})
+
+    response = test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(archive), "temporada.zip")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 400
+    assert "unsafe path" in response.get_json()["message"]
+    assert not (tmp_path.parent / "evil.csv").exists()
