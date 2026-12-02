@@ -18,6 +18,7 @@ from app.features.dataset.repositories import (
     DSMetaDataRepository,
     DSViewRecordRepository,
 )
+from app.features.dataset.standings import StandingsService, TeamStats
 from app.features.featuremodel.repositories import FeatureModelRepository, FMMetaDataRepository
 from app.features.hubfile.repositories import (
     HubfileDownloadRecordRepository,
@@ -207,13 +208,22 @@ class DataSetService(BaseService):
 
         if zenodo_data.get("conceptrecid"):
             deposition_id = zenodo_data.get("id")
-            self.update_dsmetadata(dataset.ds_meta_data_id, deposition_id=deposition_id)
+            # Zenodo sends conceptrecid as a string; it groups every version of the dataset (#33).
+            self.update_dsmetadata(
+                dataset.ds_meta_data_id,
+                deposition_id=deposition_id,
+                concept_rec_id=int(zenodo_data["conceptrecid"]),
+            )
             try:
                 for feature_model in dataset.feature_models:
                     zenodo.upload_file(dataset, deposition_id, feature_model)
                 zenodo.publish_deposition(deposition_id)
-                deposition_doi = zenodo.get_doi(deposition_id)
-                self.update_dsmetadata(dataset.ds_meta_data_id, dataset_doi=deposition_doi)
+                deposition = zenodo.get_deposition(deposition_id)
+                self.update_dsmetadata(
+                    dataset.ds_meta_data_id,
+                    dataset_doi=deposition.get("doi"),
+                    dataset_concept_doi=deposition.get("conceptdoi"),
+                )
             except Exception as exc:
                 msg = f"could not upload feature models to Zenodo and update DOI: {exc}"
                 # The local dataset already exists; surface a 200 with a warning.
@@ -255,6 +265,10 @@ class DataSetService(BaseService):
     def get_uvlhub_doi(self, dataset: DataSet) -> str:
         domain = os.getenv("DOMAIN", "localhost")
         return f"http://{domain}/doi/{dataset.ds_meta_data.dataset_doi}"
+
+    def get_standings(self, dataset_or_sources) -> list[TeamStats]:
+        """Calcula la clasificación y estadísticas por equipo para un dataset o lista de CSVs."""
+        return StandingsService().calculate(dataset_or_sources)
 
 
 class AuthorService(BaseService):

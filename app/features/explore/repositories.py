@@ -33,6 +33,7 @@ def _norm(value) -> str:
 
 
 def _parse_int(value) -> int | None:
+    """Convierte un valor entero (int o str numérico); devuelve ``None`` si está vacío o no es entero."""
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, int):
@@ -47,6 +48,7 @@ def _parse_int(value) -> int | None:
 
 
 def _parse_tags(raw_tags) -> list[str]:
+    """Normaliza una lista de etiquetas o una cadena separada por comas."""
     if not raw_tags or isinstance(raw_tags, bool):
         return []
     if isinstance(raw_tags, str):
@@ -65,6 +67,10 @@ def _parse_tags(raw_tags) -> list[str]:
 
 
 def _parse_date_boundary(value, end_of_day: bool = False) -> datetime | None:
+    """Convierte una fecha (str 'AAAA-MM-DD', date o datetime) en un límite datetime (UTC).
+
+    Si el valor está vacío o tiene un formato no válido, devuelve ``None`` y el filtro se ignora.
+    """
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, datetime):
@@ -87,6 +93,7 @@ def _parse_date_boundary(value, end_of_day: bool = False) -> datetime | None:
 
 
 def _author_matches_term(authors, term: str) -> bool:
+    """Comprueba si algún autor coincide en nombre, afiliación u ORCID (insensible a mayúsculas y tildes)."""
     norm_term = _norm(term)
     if not norm_term:
         return True
@@ -104,6 +111,7 @@ def _author_matches_term(authors, term: str) -> bool:
 
 
 def _extract_dataset_teams(dataset: BaseDataset) -> list[str]:
+    """Obtiene los equipos que disputan algún partido en los ficheros CSV de un FootballDataSet."""
     working_dir = os.getenv("WORKING_DIR", "")
     base_dir = Path(working_dir) / "uploads" / f"user_{dataset.user_id}" / f"dataset_{dataset.id}"
 
@@ -144,6 +152,7 @@ class ExploreRepository(BaseRepository):
         max_teams=None,
         **kwargs,
     ):
+        """Filtra datasets (UVL y fútbol) por texto, etiquetas, autor, fechas, dominio y métricas."""
         normalized_query = _norm(query)
         cleaned_query = re.sub(r'[,.":\'()\[\]^;!¡¿?]', "", normalized_query)
 

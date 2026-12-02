@@ -3,10 +3,13 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 
+from app import db
 from app.features.auth.repositories import UserRepository
-from app.features.dataset.models import PublicationType
+from app.features.dataset.models import FootballDataSet, PublicationType
 from app.features.dataset.repositories import (
+    BaseDatasetRepository,
     DataSetRepository,
     DOIMappingRepository,
     DSDownloadRecordRepository,
@@ -187,3 +190,109 @@ def test_total_dataset_views_tracks_created_records(test_app, clean_database):
         # Deleting a row lowers the count even though the highest id survives.
         repo.delete(records[0].id)
         assert repo.total_dataset_views() == 1
+
+
+# ── Versions (#33) ──────────────────────────────────────────────────────────
+
+
+def _make_version(user, concept, major, minor=0, doi=None, football=False):
+    meta = DSMetaDataRepository().create(
+        title=f"LaLiga 2024-25 v{major}.{minor}",
+        description="Results of LaLiga 2024-25",
+        publication_type=PublicationType.DATA_MANAGEMENT_PLAN,
+        dataset_doi=doi,
+        concept_rec_id=concept,
+        dataset_concept_doi=f"10.5281/zenodo.{concept}" if concept else None,
+        version_major=major,
+        version_minor=minor,
+    )
+    if not football:
+        return DataSetRepository().create(user_id=user.id, ds_meta_data_id=meta.id)
+    dataset = FootballDataSet(
+        user_id=user.id,
+        ds_meta_data_id=meta.id,
+        competition="LaLiga",
+        country="España",
+        season="2024-25",
+        number_of_teams=20,
+        data_source="https://www.football-data.co.uk",
+    )
+    db.session.add(dataset)
+    db.session.commit()
+    return dataset
+
+
+def test_new_dataset_metadata_is_stored_as_version_1_0(test_app, clean_database):
+    with test_app.app_context():
+        dataset = _make_version(_make_user("owner@example.com"), concept=None, major=1)
+        db.session.expire_all()
+        meta = DSMetaDataRepository().get_by_id(dataset.ds_meta_data_id)
+        assert (meta.version_major, meta.version_minor, meta.concept_rec_id) == (1, 0, None)
+
+
+def test_get_versions_returns_every_version_of_the_concept_oldest_first(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        v2 = _make_version(owner, concept=100, major=2, doi="10.5281/zenodo.102")
+        v1 = _make_version(owner, concept=100, major=1, minor=3, doi="10.5281/zenodo.101")
+        _make_version(owner, concept=200, major=1, doi="10.5281/zenodo.201")
+        _make_version(owner, concept=None, major=1)
+
+        versions = BaseDatasetRepository().get_versions(100)
+        assert [d.id for d in versions] == [v1.id, v2.id]
+        assert [d.get_version() for d in versions] == ["v1.3", "v2.0"]
+
+
+def test_get_versions_includes_every_dataset_type(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        v1 = _make_version(owner, concept=100, major=1, football=True)
+        v2 = _make_version(owner, concept=100, major=2, football=True)
+
+        versions = BaseDatasetRepository().get_versions(100)
+        assert [d.id for d in versions] == [v1.id, v2.id]
+        assert all(isinstance(d, FootballDataSet) for d in versions)
+
+
+def test_get_versions_without_a_concept_is_empty(test_app, clean_database):
+    with test_app.app_context():
+        _make_version(_make_user("owner@example.com"), concept=None, major=1)
+        assert BaseDatasetRepository().get_versions(None) == []
+        assert BaseDatasetRepository().get_latest_version(None) is None
+
+
+def test_dataset_lists_its_versions_and_knows_which_is_the_latest(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        v1 = _make_version(owner, concept=100, major=1)
+        v2 = _make_version(owner, concept=100, major=2)
+
+        assert [d.id for d in v1.versions()] == [v1.id, v2.id]
+        assert BaseDatasetRepository().get_latest_version(100).id == v2.id
+        assert v2.is_latest_version()
+        assert not v1.is_latest_version()
+
+
+def test_a_concept_cannot_have_two_datasets_with_the_same_major_version(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        _make_version(owner, concept=100, major=2)
+        with pytest.raises(IntegrityError):
+            _make_version(owner, concept=100, major=2, minor=1)
+        db.session.rollback()
+
+
+def test_datasets_without_a_concept_can_share_the_major_version(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        _make_version(owner, concept=None, major=1)
+        _make_version(owner, concept=None, major=1)
+        assert DataSetRepository().count_for_user(owner.id) == 2
+
+
+def test_to_dict_exposes_the_version_and_the_concept_doi(test_app, clean_database):
+    with test_app.app_context(), test_app.test_request_context():
+        dataset = _make_version(_make_user("owner@example.com"), concept=100, major=2, minor=1)
+        data = dataset.to_dict()
+        assert data["version"] == "v2.1"
+        assert data["dataset_concept_doi"] == "10.5281/zenodo.100"
