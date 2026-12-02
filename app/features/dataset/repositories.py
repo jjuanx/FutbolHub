@@ -31,6 +31,10 @@ class DSDownloadRecordRepository(BaseRepository):
     def total_dataset_downloads(self) -> int:
         return self.model.query.count()
 
+    def count_by_dataset(self, dataset_id: int) -> int:
+        """Unique downloads of one dataset: one row per (user or anonymous cookie)."""
+        return self.model.query.filter_by(dataset_id=dataset_id).count()
+
     def find_by_user_dataset_cookie(self, user_id, dataset_id: int, cookie: str):
         return self.model.query.filter_by(user_id=user_id, dataset_id=dataset_id, download_cookie=cookie).first()
 
@@ -49,6 +53,10 @@ class DSViewRecordRepository(BaseRepository):
 
     def total_dataset_views(self) -> int:
         return self.model.query.count()
+
+    def count_by_dataset(self, dataset_id: int) -> int:
+        """Unique visits of one dataset: one row per (user or anonymous cookie)."""
+        return self.model.query.filter_by(dataset_id=dataset_id).count()
 
     def the_record_exists(self, dataset: DataSet, user_cookie: str):
         return self.model.query.filter_by(

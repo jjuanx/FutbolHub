@@ -216,6 +216,18 @@ class BaseDataset(db.Model):
     def is_latest_version(self):
         return self.versions()[-1].id == self.id
 
+    def get_downloads_count(self) -> int:
+        """Unique downloads, as recorded by DSDownloadRecordService.record_download."""
+        from app.features.dataset.repositories import DSDownloadRecordRepository
+
+        return DSDownloadRecordRepository().count_by_dataset(self.id)
+
+    def get_views_count(self) -> int:
+        """Unique visits to the dataset page, as recorded by DSViewRecordService.create_cookie."""
+        from app.features.dataset.repositories import DSViewRecordRepository
+
+        return DSViewRecordRepository().count_by_dataset(self.id)
+
     def to_dict(self):
         files = self.files()
         return {
@@ -239,6 +251,8 @@ class BaseDataset(db.Model):
             "files_count": len(files),
             "total_size_in_bytes": sum(file.size for file in files),
             "total_size_in_human_format": self.get_file_total_size_for_human(),
+            "downloads": self.get_downloads_count(),
+            "views": self.get_views_count(),
         }
 
     def __repr__(self):

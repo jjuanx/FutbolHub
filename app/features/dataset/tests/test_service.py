@@ -124,6 +124,25 @@ def test_record_download_is_recorded_once_per_cookie(test_app, clean_database):
         assert service.count() == 2
 
 
+def test_dataset_counters_rise_with_unique_downloads_and_views(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Counted")
+        assert dataset.get_downloads_count() == 0
+        assert dataset.get_views_count() == 0
+
+        DSDownloadRecordService().record_download(owner, dataset.id, "cookie-a")
+        assert dataset.get_downloads_count() == 1
+
+        # The same browser downloading again is not a new unique download.
+        DSDownloadRecordService().record_download(owner, dataset.id, "cookie-a")
+        assert dataset.get_downloads_count() == 1
+
+        with test_app.test_request_context("/", headers={"Cookie": "view_cookie=view-a"}):
+            DSViewRecordService().create_cookie(dataset)
+        assert dataset.get_views_count() == 1
+
+
 def test_create_cookie_registers_a_single_view_per_cookie(test_app, clean_database):
     with test_app.app_context():
         owner = _make_user("owner@example.com")

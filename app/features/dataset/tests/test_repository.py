@@ -167,6 +167,41 @@ def test_download_records_are_looked_up_by_user_dataset_and_cookie(test_app, cle
         assert repo.total_dataset_downloads() == 1
 
 
+def test_count_by_dataset_counts_only_that_datasets_downloads(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        first = _make_dataset(owner, title="First")
+        second = _make_dataset(owner, title="Second")
+
+        repo = DSDownloadRecordRepository()
+        assert repo.count_by_dataset(first.id) == 0
+        for cookie in ("cookie-a", "cookie-b"):
+            repo.create(
+                user_id=None, dataset_id=first.id, download_date=datetime.now(timezone.utc), download_cookie=cookie
+            )
+        repo.create(
+            user_id=None, dataset_id=second.id, download_date=datetime.now(timezone.utc), download_cookie="cookie-a"
+        )
+
+        assert repo.count_by_dataset(first.id) == 2
+        assert repo.count_by_dataset(second.id) == 1
+
+
+def test_count_by_dataset_counts_only_that_datasets_views(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        first = _make_dataset(owner, title="First")
+        second = _make_dataset(owner, title="Second")
+
+        repo = DSViewRecordRepository()
+        assert repo.count_by_dataset(first.id) == 0
+        repo.create(user_id=None, dataset_id=first.id, view_date=datetime.now(timezone.utc), view_cookie="cookie-a")
+        repo.create(user_id=None, dataset_id=second.id, view_date=datetime.now(timezone.utc), view_cookie="cookie-a")
+
+        assert repo.count_by_dataset(first.id) == 1
+        assert repo.count_by_dataset(second.id) == 1
+
+
 def test_total_dataset_views_tracks_created_records(test_app, clean_database):
     with test_app.app_context():
         owner = _make_user("owner@example.com")
