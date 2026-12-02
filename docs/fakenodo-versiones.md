@@ -72,7 +72,9 @@ docker compose -f docker/docker-compose.dev.yml exec -T -e FLASK_ENV=testing web
 La rama `28-fakenodo-versiones` incorpora el `trunk` actualizado al
 30/11/2026, con la #27 aprobada e integrada en `1caef99`, su prueba de la
 ruta SQLite por defecto y los cambios de MariaDB 10.7.4 de la #51.
-La #28 está pendiente de su propia revisión antes de integrarse.
+La #28 fue aprobada por Alejandro el 01/12/2026 en la
+[revisión de la issue](https://github.com/jjuanx/FutbolHub/issues/28#issuecomment-7307159771).
+El 02/12/2026 se incorpora el `trunk` actualizado antes de integrar.
 Esta implementación tampoco sustituye las tareas de interfaz y cliente de
 versionado de #35/#38 ni la configuración de conexión de la #29.
 
@@ -87,6 +89,22 @@ correctas entre Fakenodo, Zenodo y el servicio de datasets contra el servidor
 aislado de MariaDB 10.7.4 (versión comprobada mediante SQL). Black, isort y
 flake8 correctos sobre la feature. Se conserva la nueva prueba de la ruta
 SQLite por defecto de la #27.
+
+## Observaciones de la revisión
+
+- Si se elimina el almacén SQLite, sus IDs y DOIs simulados vuelven a
+  empezar. `rosemary clear:uploads` también lo elimina porque está bajo
+  `uploads/`, pero no borra los DOI guardados en MariaDB. No usar esa limpieza
+  aislada si se quiere conservar la relación entre el hub y Fakenodo; para
+  datos desechables debe coordinarse el reinicio de ambos almacenes.
+- `links.latest_draft` devuelve el registro de mayor ID del concepto: cuando
+  no existe un borrador, apunta al último publicado. El cliente de #35 debe
+  ejecutar `actions/newversion`, seguir el enlace de esa respuesta y comprobar
+  `submitted == false` antes de modificar archivos. No asumir que el enlace
+  de una consulta arbitraria siempre identifica un borrador.
+
+Son límites documentados, no cambios de comportamiento respecto a la rama
+aprobada. No se modifican las reglas de versionado en esta actualización.
 
 Referencias del protocolo: [API de depósitos de Zenodo](https://developers.zenodo.org/)
 y [gestión de versiones](https://help.zenodo.org/docs/deposit/manage-versions/).
