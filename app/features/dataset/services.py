@@ -7,6 +7,7 @@ from typing import Optional
 
 from flask import request
 from splent_framework.services.BaseService import BaseService
+from sqlalchemy.exc import IntegrityError
 
 from app.features.auth.services import AuthenticationService
 from app.features.dataset.models import DataSet, DSMetaData, DSViewRecord
@@ -208,12 +209,20 @@ class DataSetService(BaseService):
 
         if zenodo_data.get("conceptrecid"):
             deposition_id = zenodo_data.get("id")
-            # Zenodo sends conceptrecid as a string; it groups every version of the dataset (#33).
-            self.update_dsmetadata(
-                dataset.ds_meta_data_id,
-                deposition_id=deposition_id,
-                concept_rec_id=int(zenodo_data["conceptrecid"]),
-            )
+            try:
+                # Zenodo sends conceptrecid as a string; it groups every version of the dataset (#33).
+                self.update_dsmetadata(
+                    dataset.ds_meta_data_id,
+                    deposition_id=deposition_id,
+                    concept_rec_id=int(zenodo_data["conceptrecid"]),
+                )
+            except (ValueError, IntegrityError) as exc:
+                # Not a number, or already stored (Fakenodo restarts its ids when its store is cleared).
+                # Keep the dataset local and do not publish a deposition that cannot be tracked.
+                self.dsmetadata_repository.session.rollback()
+                logger.exception("Exception while storing the Zenodo concept: %s", exc)
+                msg = "the dataset was saved, but its Zenodo concept is invalid or already in use"
+                return {"status": "partial", "code": 200, "message": msg}
             try:
                 for feature_model in dataset.feature_models:
                     zenodo.upload_file(dataset, deposition_id, feature_model)
