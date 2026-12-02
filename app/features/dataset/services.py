@@ -3,6 +3,8 @@ import logging
 import os
 import shutil
 import uuid
+from collections import Counter
+from datetime import datetime
 from typing import Optional
 
 from flask import request
@@ -323,6 +325,26 @@ class DSViewRecordService(BaseService):
             self.create_new_record(dataset=dataset, user_cookie=user_cookie)
 
         return user_cookie
+
+
+def summarise_by_month(dates: list[datetime]) -> dict:
+    """Total and per-month counts of record dates, as ``{"total": n, "by_month": {"YYYY-MM": n}}``."""
+    by_month = Counter(date.strftime("%Y-%m") for date in dates)
+    return {"total": len(dates), "by_month": dict(sorted(by_month.items()))}
+
+
+class DSStatsService:
+    """Totals and monthly breakdown of the unique downloads and visits of one dataset (#44)."""
+
+    def __init__(self):
+        self.download_repository = DSDownloadRecordRepository()
+        self.view_repository = DSViewRecordRepository()
+
+    def get_stats(self, dataset_id: int) -> dict:
+        return {
+            "downloads": summarise_by_month(self.download_repository.download_dates_by_dataset(dataset_id)),
+            "views": summarise_by_month(self.view_repository.view_dates_by_dataset(dataset_id)),
+        }
 
 
 class DOIMappingService(BaseService):

@@ -11,13 +11,20 @@ from werkzeug.datastructures import FileStorage
 
 from app.features.auth.repositories import UserRepository
 from app.features.dataset.models import DSDownloadRecord, DSViewRecord, PublicationType
-from app.features.dataset.repositories import AuthorRepository, DataSetRepository, DSMetaDataRepository
+from app.features.dataset.repositories import (
+    AuthorRepository,
+    DataSetRepository,
+    DSDownloadRecordRepository,
+    DSMetaDataRepository,
+    DSViewRecordRepository,
+)
 from app.features.dataset.seeders import ACTIVITY_PROFILES, VIEWS_PER_DOWNLOAD, DatasetActivitySeeder
 from app.features.dataset.services import (
     DataSetService,
     DOIMappingService,
     DSDownloadRecordService,
     DSMetaDataService,
+    DSStatsService,
     DSViewRecordService,
 )
 
@@ -122,6 +129,32 @@ def test_record_download_is_recorded_once_per_cookie(test_app, clean_database):
 
         service.record_download(owner, dataset.id, "cookie-b")
         assert service.count() == 2
+
+
+def test_stats_service_breaks_unique_downloads_and_visits_down_by_month(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Monthly")
+
+        for when, cookie in (
+            (datetime(2026, 9, 2, tzinfo=timezone.utc), "cookie-a"),
+            (datetime(2026, 10, 5, tzinfo=timezone.utc), "cookie-b"),
+            (datetime(2026, 10, 20, tzinfo=timezone.utc), "cookie-c"),
+        ):
+            DSDownloadRecordRepository().create(
+                user_id=None, dataset_id=dataset.id, download_date=when, download_cookie=cookie
+            )
+        DSViewRecordRepository().create(
+            user_id=None,
+            dataset_id=dataset.id,
+            view_date=datetime(2026, 11, 1, tzinfo=timezone.utc),
+            view_cookie="cookie-v",
+        )
+
+        assert DSStatsService().get_stats(dataset.id) == {
+            "downloads": {"total": 3, "by_month": {"2026-09": 1, "2026-10": 2}},
+            "views": {"total": 1, "by_month": {"2026-11": 1}},
+        }
 
 
 def test_create_cookie_registers_a_single_view_per_cookie(test_app, clean_database):

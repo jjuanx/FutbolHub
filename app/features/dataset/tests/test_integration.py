@@ -11,7 +11,13 @@ import pytest
 
 from app.features.auth.repositories import UserRepository
 from app.features.dataset.models import PublicationType
-from app.features.dataset.repositories import DataSetRepository, DOIMappingRepository, DSMetaDataRepository
+from app.features.dataset.repositories import (
+    DataSetRepository,
+    DOIMappingRepository,
+    DSDownloadRecordRepository,
+    DSMetaDataRepository,
+    DSViewRecordRepository,
+)
 from app.features.featuremodel.repositories import FeatureModelRepository, FMMetaDataRepository
 from app.features.hubfile.repositories import HubfileRepository
 
@@ -100,6 +106,36 @@ def test_unsynchronized_dataset_page_404s_once_the_dataset_has_a_doi(test_client
         dataset_id = _make_dataset(user_id, title="Published", doi="10.1234/published").id
 
     assert test_client.get(f"/dataset/unsynchronized/{dataset_id}/").status_code == 404
+
+
+def test_stats_endpoint_breaks_downloads_and_visits_down_by_month(test_client):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Stats", doi="10.1234/stats").id
+        for when, cookie in (
+            (datetime(2026, 9, 2, tzinfo=timezone.utc), "cookie-a"),
+            (datetime(2026, 10, 5, tzinfo=timezone.utc), "cookie-b"),
+        ):
+            DSDownloadRecordRepository().create(
+                user_id=None, dataset_id=dataset_id, download_date=when, download_cookie=cookie
+            )
+        DSViewRecordRepository().create(
+            user_id=None,
+            dataset_id=dataset_id,
+            view_date=datetime(2026, 10, 9, tzinfo=timezone.utc),
+            view_cookie="cookie-v",
+        )
+
+    response = test_client.get(f"/api/v1/datasets/{dataset_id}/stats")
+    assert response.status_code == 200
+    assert response.get_json() == {
+        "downloads": {"total": 2, "by_month": {"2026-09": 1, "2026-10": 1}},
+        "views": {"total": 1, "by_month": {"2026-10": 1}},
+    }
+
+    missing = test_client.get(f"/api/v1/datasets/{dataset_id + 999}/stats")
+    assert missing.status_code == 404
+    assert missing.get_json() == {"message": "DataSet not found"}
 
 
 def test_doi_landing_page_renders_the_dataset_and_sets_a_view_cookie(test_client):
