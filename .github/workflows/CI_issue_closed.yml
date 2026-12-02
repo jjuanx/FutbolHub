@@ -59,19 +59,19 @@ jobs:
 
             // 404/422: the text is not a commit of this repository. Any other
             // error counts as "not found", so the issue is reopened, not left closed.
-            const commitExists = async (sha) => {
+            const commitDates = async (sha) => {
               try {
-                await github.rest.repos.getCommit({ owner: context.repo.owner, repo: context.repo.repo, ref: sha });
-                return true;
+                const { data } = await github.rest.repos.getCommit({ owner: context.repo.owner, repo: context.repo.repo, ref: sha });
+                return { authored: data.commit.author.date, committed: data.commit.committer.date };
               } catch (error) {
                 if (error.status !== 404 && error.status !== 422) {
                   core.warning(`No se pudo comprobar el commit ${sha}: ${error.message}`);
                 }
-                return false;
+                return null;
               }
             };
 
-            const result = await checkReview({ issue, comments, commitExists });
+            const result = await checkReview({ issue, comments, commitDates });
             if (result.ok) {
               core.info(
                 result.reason === 'approved'

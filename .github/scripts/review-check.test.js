@@ -6,7 +6,16 @@ const { checkReview, MESSAGES } = require('./review-check.js');
 
 const RESPONSABLE = 'jjuanx';
 const REVISOR = 'nicopm0905';
-const COMMITS = new Set(['7281754', '7281754abcdef0123456789abcdef0123456789']);
+// Reviews in these tests are dated 2026-11-27; the fixes come after them.
+const AFTER = { authored: '2026-12-01T09:00:00Z', committed: '2026-12-01T09:00:00Z' };
+const BEFORE = { authored: '2026-11-20T09:00:00Z', committed: '2026-11-20T09:00:00Z' };
+const REBASED = { authored: '2026-11-20T09:00:00Z', committed: '2026-12-01T09:00:00Z' };
+const COMMITS = new Map([
+  ['7281754', AFTER],
+  ['7281754abcdef0123456789abcdef0123456789', AFTER],
+  ['1111111', BEFORE],
+  ['2222222', REBASED],
+]);
 
 const issue = {
   body: '## Seguimiento\n| | |\n|---|---|\n| **Responsable** | @jjuanx |\n| **Revisor sugerido** | @Nicopm0905 |\n',
@@ -38,8 +47,8 @@ const changes = (opts = {}) => review({ result: '❌ Cambios solicitados', ...op
 const applied = (sha = '7281754', author = RESPONSABLE) =>
   comment(author, `## Cambios aplicados\n\nCorregido en ${sha}:\n1. Bloqueante: el downgrade borra antes los registros.`);
 
-const commitExists = async (sha) => COMMITS.has(sha);
-const check = (comments, theIssue = issue) => checkReview({ issue: theIssue, comments, commitExists });
+const commitDates = async (sha) => COMMITS.get(sha) ?? null;
+const check = (comments, theIssue = issue) => checkReview({ issue: theIssue, comments, commitDates });
 
 test('una revisión aprobada del revisor permite cerrar', async () => {
   const res = await check([approved()]);
@@ -129,6 +138,23 @@ test('«Cambios aplicados» anterior a la revisión no vale', async () => {
   assert.deepEqual(res.problems, [MESSAGES.noChangesApplied]);
 });
 
+test('citar un commit ya revisado (anterior a la revisión) no cierra la issue', async () => {
+  const res = await check([changes(), applied('1111111')]);
+  assert.equal(res.ok, false);
+  assert.deepEqual(res.problems, [MESSAGES.noChangesApplied, MESSAGES.staleCommit('1111111')]);
+});
+
+test('un commit anterior a la revisión, reescrito (rebase) después, no vale', async () => {
+  const res = await check([changes(), applied('2222222')]);
+  assert.deepEqual(res.problems, [MESSAGES.noChangesApplied, MESSAGES.staleCommit('2222222')]);
+});
+
+test('si se cita un commit anterior y otro posterior, vale el posterior', async () => {
+  const res = await check([changes(), applied('1111111 7281754')]);
+  assert.equal(res.ok, true);
+  assert.equal(res.commit, '7281754');
+});
+
 test('una nueva petición de cambios exige otro «Cambios aplicados»', async () => {
   const res = await check([changes(), applied(), changes()]);
   assert.deepEqual(res.problems, [MESSAGES.noChangesApplied]);
@@ -155,8 +181,8 @@ test('solo consulta un número acotado de SHA por comentario', async () => {
   let lookups = 0;
   const counting = async () => {
     lookups += 1;
-    return false;
+    return null;
   };
-  await checkReview({ issue, comments: [changes(), applied(shas.join(' '))], commitExists: counting });
+  await checkReview({ issue, comments: [changes(), applied(shas.join(' '))], commitDates: counting });
   assert.equal(lookups, 10);
 });
