@@ -10,8 +10,9 @@ import pytest
 from werkzeug.datastructures import FileStorage
 
 from app.features.auth.repositories import UserRepository
-from app.features.dataset.models import PublicationType
+from app.features.dataset.models import DSDownloadRecord, DSViewRecord, PublicationType
 from app.features.dataset.repositories import AuthorRepository, DataSetRepository, DSMetaDataRepository
+from app.features.dataset.seeders import ACTIVITY_PROFILES, VIEWS_PER_DOWNLOAD, DatasetActivitySeeder
 from app.features.dataset.services import (
     DataSetService,
     DOIMappingService,
@@ -218,3 +219,57 @@ def test_build_download_archive_yields_an_empty_zip_when_nothing_was_uploaded(
         with ZipFile(os.path.join(tmp_dir, zip_name)) as archive:
             assert archive.namelist() == []
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def test_activity_seeder_records_downloads_and_views_for_every_dataset(test_app, clean_database):
+    with test_app.app_context():
+        user = _make_user("activity@example.com")
+        datasets = [_make_dataset(user, title=f"Dataset {n}") for n in range(2)]
+
+        DatasetActivitySeeder().run()
+
+        for dataset, profile in zip(datasets, ACTIVITY_PROFILES):
+            downloads = DSDownloadRecord.query.filter_by(dataset_id=dataset.id).count()
+            views = DSViewRecord.query.filter_by(dataset_id=dataset.id).count()
+            assert downloads == sum(profile)
+            assert views == sum(profile) * VIEWS_PER_DOWNLOAD
+
+
+# ── upload_dataset: concept and version from Zenodo (#33) ───────────────────
+
+
+class _FakeZenodo:
+    """Zenodo/fakenodo double: ``conceptrecid`` comes as a string, like the real API."""
+
+    def create_new_deposition(self, dataset):
+        return {"id": 101, "conceptrecid": "100"}
+
+    def upload_file(self, dataset, deposition_id, feature_model):
+        pass
+
+    def publish_deposition(self, deposition_id):
+        return {}
+
+    def get_deposition(self, deposition_id):
+        return {"id": deposition_id, "doi": "10.5281/zenodo.101", "conceptdoi": "10.5281/zenodo.100"}
+
+
+def test_upload_dataset_stores_the_concept_returned_by_zenodo(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner)
+        service = DataSetService()
+        monkeypatch.setattr(service, "create_from_form", lambda form, current_user: dataset)
+        monkeypatch.setattr(service, "move_feature_models", lambda dataset: None)
+        monkeypatch.setattr("app.features.zenodo.services.ZenodoService", _FakeZenodo)
+
+        result = service.upload_dataset(form=None, current_user=owner)
+
+        assert result["status"] == "ok"
+        meta = DSMetaDataRepository().get_by_id(dataset.ds_meta_data_id)
+        assert meta.deposition_id == 101
+        assert meta.concept_rec_id == 100
+        assert meta.dataset_doi == "10.5281/zenodo.101"
+        assert meta.dataset_concept_doi == "10.5281/zenodo.100"
+        assert meta.version_label() == "v1.0"
