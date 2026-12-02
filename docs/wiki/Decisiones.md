@@ -1,5 +1,19 @@
 # Decisiones del Equipo — FutbolHub
 
+### 29/11/2026 — Propuesta de versionado de Fakenodo (#28)
+
+- **Propuesta de Manuel:** separar edición pendiente de metadatos y nuevas
+  versiones de archivos. Publicar metadatos conserva el DOI; publicar archivos
+  distintos crea un DOI por registro, agrupado mediante `conceptrecid` y
+  `conceptdoi`. Los archivos de las versiones anteriores no se sobrescriben.
+- **Compatibilidad:** actualización automática del SQLite de #27 y un único
+  borrador por concepto. No se cambia MariaDB ni la configuración de producción.
+- **Estado:** aprobada por Alejandro el 01/12/2026 e integrada en `trunk`
+  el 02/12/2026, con 530 pruebas locales y CI completo en verde en `984e454`.
+  Se documentan las observaciones
+  no bloqueantes sobre limpieza del almacén y `latest_draft`. Véase
+  [el contrato y las pruebas](../fakenodo-versiones.md).
+
 ### 29/11/2026 — Almacenamiento local de Fakenodo (#27)
 
 - **Propuesta de Manuel:** almacenar depósitos y bytes de archivos en SQLite

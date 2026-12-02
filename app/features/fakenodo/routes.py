@@ -33,6 +33,12 @@ def deposition_response(deposition):
     deposition["links"] = {
         "self": url_for("fakenodo.get_deposition", deposition_id=deposition_id, _external=True),
         "publish": url_for("fakenodo.publish_deposition", deposition_id=deposition_id, _external=True),
+        "edit": url_for("fakenodo.edit_deposition", deposition_id=deposition_id, _external=True),
+        "discard": url_for("fakenodo.discard_metadata", deposition_id=deposition_id, _external=True),
+        "newversion": url_for("fakenodo.new_version", deposition_id=deposition_id, _external=True),
+        "latest_draft": url_for(
+            "fakenodo.get_deposition", deposition_id=deposition.pop("latest_draft_id"), _external=True
+        ),
     }
     deposition["files"] = [file_response(deposition_id, file) for file in deposition["files"]]
     return deposition
@@ -84,4 +90,33 @@ def publish_deposition(deposition_id):
 @fakenodo_bp.delete(BASE + "/<int:deposition_id>")
 def delete_deposition(deposition_id):
     store.delete(deposition_id)
+    return "", 204
+
+
+@fakenodo_bp.put(BASE + "/<int:deposition_id>")
+def update_metadata(deposition_id):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("metadata"), dict):
+        raise BadRequest("Expected a JSON object containing a metadata object")
+    return jsonify(deposition_response(store.update_metadata(deposition_id, data["metadata"])))
+
+
+@fakenodo_bp.post(BASE + "/<int:deposition_id>/actions/edit")
+def edit_deposition(deposition_id):
+    return jsonify(deposition_response(store.edit(deposition_id))), 201
+
+
+@fakenodo_bp.post(BASE + "/<int:deposition_id>/actions/discard")
+def discard_metadata(deposition_id):
+    return jsonify(deposition_response(store.discard(deposition_id))), 201
+
+
+@fakenodo_bp.post(BASE + "/<int:deposition_id>/actions/newversion")
+def new_version(deposition_id):
+    return jsonify(deposition_response(store.new_version(deposition_id))), 201
+
+
+@fakenodo_bp.delete(BASE + "/<int:deposition_id>/files/<int:file_id>")
+def delete_file(deposition_id, file_id):
+    store.delete_file(deposition_id, file_id)
     return "", 204
