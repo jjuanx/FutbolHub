@@ -372,7 +372,7 @@ def test_upload_page_offers_both_dataset_types_and_a_csv_dropzone(test_client):
     assert 'value="football"' in html
     assert 'name="dataset_type"' in html
     assert "csvDropzone" in html
-    assert "acceptedFiles: '.csv'" in html
+    assert "acceptedFiles: '.csv,.zip'" in html
     # The publication type and DOI belong to the UVL form: a football dataset hides them.
     assert html.count("publication-field") >= 3
 
