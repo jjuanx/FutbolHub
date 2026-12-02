@@ -9,10 +9,18 @@ from zipfile import ZipFile
 import pytest
 from werkzeug.datastructures import FileStorage
 
-from app.features.auth.repositories import UserRepository
 from app import db
-from app.features.dataset.models import DatasetType, DSMetaData, FootballDataSet, PublicationType
+from app.features.auth.repositories import UserRepository
+from app.features.dataset.models import (
+    DatasetType,
+    DSDownloadRecord,
+    DSMetaData,
+    DSViewRecord,
+    FootballDataSet,
+    PublicationType,
+)
 from app.features.dataset.repositories import AuthorRepository, DataSetRepository, DSMetaDataRepository
+from app.features.dataset.seeders import ACTIVITY_PROFILES, VIEWS_PER_DOWNLOAD, DatasetActivitySeeder
 from app.features.dataset.services import (
     DataSetService,
     DOIMappingService,
@@ -219,6 +227,20 @@ def test_build_download_archive_yields_an_empty_zip_when_nothing_was_uploaded(
         with ZipFile(os.path.join(tmp_dir, zip_name)) as archive:
             assert archive.namelist() == []
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def test_activity_seeder_records_downloads_and_views_for_every_dataset(test_app, clean_database):
+    with test_app.app_context():
+        user = _make_user("activity@example.com")
+        datasets = [_make_dataset(user, title=f"Dataset {n}") for n in range(2)]
+
+        DatasetActivitySeeder().run()
+
+        for dataset, profile in zip(datasets, ACTIVITY_PROFILES):
+            downloads = DSDownloadRecord.query.filter_by(dataset_id=dataset.id).count()
+            views = DSViewRecord.query.filter_by(dataset_id=dataset.id).count()
+            assert downloads == sum(profile)
+            assert views == sum(profile) * VIEWS_PER_DOWNLOAD
 
 
 # ── upload_dataset: concept and version from Zenodo (#33) ───────────────────
