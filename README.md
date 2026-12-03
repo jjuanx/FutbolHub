@@ -20,6 +20,16 @@ Repositorio de datasets de resultados de partidos de fútbol en formato CSV inte
 - **Guía de contribución y criterios de calidad:** [CONTRIBUTING.md](CONTRIBUTING.md)
 - **Documentación oficial de la base UVLHub:** [docs.uvlhub.io](https://docs.uvlhub.io/)
 
+## Despliegue en Render
+
+La configuración del servicio está en [`render.yaml`](render.yaml). La
+[guía de puesta en marcha](docs/despliegue-render.md) detalla la base de datos
+externa, las variables y las comprobaciones de la issue #8.
+
+**Aplicación pública:** [futbolhub.onrender.com](https://futbolhub.onrender.com).
+El 30/11/2026 se verificó su respuesta HTTPS 200. Las migraciones y el arranque
+del primer despliegue constan en las [evidencias](docs/evidencias/render-2026-11-30.md).
+
 ## Cómo contribuir (equipo FutbolHub)
 
 Antes de empezar una issue, lee la [guía de contribución](CONTRIBUTING.md): ramas
