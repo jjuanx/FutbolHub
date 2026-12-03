@@ -528,6 +528,11 @@ Hecho* (y *Bloqueada*, con el motivo en la issue).
    otro enfoque), pide una revisión nueva en lugar de responder con
    «Cambios aplicados».
 
+No puede revisar quien haya hecho commits de la issue, aunque no sea su
+responsable. La plantilla se publica como texto normal: dentro de un bloque de
+código no cuenta como revisión ni como «Cambios aplicados» (`CI_issue_closed.yml`
+reabre la issue).
+
 ### Tras el visto bueno (o los cambios aplicados)
 
 1. Se **quita al revisor** de los asignados, para que deje de salirle en
