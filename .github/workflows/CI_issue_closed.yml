@@ -71,7 +71,16 @@ jobs:
               }
             };
 
-            const result = await checkReview({ issue, comments, commitDates });
+            // Whoever committed work for the issue cannot review it either.
+            const commits = await github.paginate(github.rest.repos.listCommits, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              sha: 'trunk',
+              since: issue.created_at, // older "(#N)" commits come from the upstream history
+              per_page: 100,
+            });
+
+            const result = await checkReview({ issue, comments, commits, commitDates });
             if (result.ok) {
               core.info(
                 result.reason === 'approved'
