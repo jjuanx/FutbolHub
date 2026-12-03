@@ -7,10 +7,10 @@
 - Se evitan duplicados con concurrencia y GitHub Deployments. `/health`
   comprueba SQL y `RENDER_GIT_COMMIT`; una versión antigua con HTTP 200 no
   confirma el despliegue nuevo. Los fallos abren una incidencia de prioridad alta.
-- **Estado:** revisión recibida sobre `695398a`; se corrige el marker de
-  integración de las pruebas de salud solicitado por el revisor. Pendientes
-  el CI de la corrección, la integración en `trunk` y la posterior entrega
-  0.2.0 a `main` para validar el despliegue real. Véase la
+- **Estado:** revisión de Juan María sobre `695398a`; marker de integración
+  corregido en `fe20a51`, con CI completo en verde. Integración en `trunk`
+  el 03/12/2026, conservando el rebranding de #25 y los cambios de #37.
+  Pendiente la entrega 0.2.0 a `main` para validar el despliegue real. Véase la
   [guía de despliegue continuo](../despliegue-continuo.md).
 
 ### 02/12/2026 — Correcciones de la revisión de Render (#8)
