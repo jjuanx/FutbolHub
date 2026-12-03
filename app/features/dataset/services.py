@@ -1,8 +1,13 @@
 import hashlib
 import logging
 import os
+import posixpath
 import shutil
+import stat
 import uuid
+import zipfile
+import zlib
+from io import BytesIO
 from typing import Optional
 
 from flask import abort, request
@@ -43,6 +48,45 @@ logger = logging.getLogger(__name__)
 
 # Hubfile.name is a String(120) column.
 MAX_CSV_FILENAME_LENGTH = 120
+
+# Limits for the ZIP upload (#30). They bound what the server reads and decompresses, whatever the
+# archive declares about itself: a ZIP bomb is a small file that expands into gigabytes.
+MAX_ZIP_SIZE = 20 * 1024 * 1024  # the uploaded archive
+MAX_ZIP_ENTRIES = 100  # entries of any kind, directories included
+MAX_ZIP_CSV_SIZE = 10 * 1024 * 1024  # one decompressed CSV (the same limit as a direct upload)
+MAX_ZIP_UNCOMPRESSED_SIZE = 50 * 1024 * 1024  # all the CSV files together, decompressed
+
+
+class ZipUploadError(Exception):
+    """The ZIP cannot be accepted. ``errors`` carries the details of the invalid CSV files, when that is the cause."""
+
+    def __init__(self, message: str, errors: list | None = None):
+        super().__init__(message)
+        self.message = message
+        self.errors = errors
+
+
+def _is_unsafe_zip_path(name: str) -> bool:
+    """Zip slip: an entry name that would leave the destination folder when extracted.
+
+    Absolute paths, drive letters, backslashes (Windows separators), NUL bytes and any ``..`` component.
+    """
+    if not name or "\\" in name or "\x00" in name or name.startswith("/"):
+        return True
+    if len(name) > 1 and name[1] == ":":
+        return True
+    return ".." in name.split("/")
+
+
+def _free_name(folder: str, filename: str, taken: set | None = None) -> str:
+    """``filename``, or ``"name (n).csv"`` while the folder (or ``taken``) already has that name."""
+    taken = taken or set()
+    base, ext = os.path.splitext(filename)
+    candidate, i = filename, 0
+    while candidate in taken or os.path.exists(os.path.join(folder, candidate)):
+        i += 1
+        candidate = f"{base} ({i}){ext}"
+    return candidate
 
 
 def calculate_checksum_and_size(file_path):
@@ -225,11 +269,7 @@ class DataSetService(BaseService):
         temp_folder = current_user.temp_folder()
         os.makedirs(temp_folder, exist_ok=True)
 
-        base, ext = os.path.splitext(filename)
-        candidate, i = filename, 0
-        while os.path.exists(os.path.join(temp_folder, candidate)):
-            i += 1
-            candidate = f"{base} ({i}){ext}"
+        candidate = _free_name(temp_folder, filename)
         if len(candidate) > MAX_CSV_FILENAME_LENGTH:
             return {
                 "status": "error",
@@ -250,6 +290,126 @@ class DataSetService(BaseService):
             "message": "CSV uploaded and validated successfully",
             "filename": candidate,
         }
+
+    def save_temp_zip(self, file, current_user) -> dict:
+        """Unpack an uploaded ZIP of results CSV files into the user's temp folder (#30).
+
+        Only the CSV files are kept; any other entry is skipped and reported. The archive is rejected as a
+        whole, and nothing is saved, when it is not a ZIP, when an entry name tries to leave the folder (zip
+        slip), when it exceeds the limits (zip bomb) or when any CSV is not valid. Entries are never
+        extracted by their path: each CSV is read in memory, limited while it is read, and written under
+        its own base name.
+        """
+        content = file.read(MAX_ZIP_SIZE + 1) if file else b""
+        if len(content) > MAX_ZIP_SIZE:
+            return self._zip_error(f"The ZIP file is too large: at most {MAX_ZIP_SIZE // (1024 * 1024)} MB")
+        try:
+            csv_files, skipped = self._read_zip_csv_files(content)
+        except ZipUploadError as exc:
+            return self._zip_error(exc.message, exc.errors)
+
+        temp_folder = current_user.temp_folder()
+        names: list[str] = []
+        for base_name, _data in csv_files:
+            candidate = _free_name(temp_folder, base_name, set(names))
+            if len(candidate) > MAX_CSV_FILENAME_LENGTH:
+                return self._zip_error(
+                    f"The file name is too long: {base_name} (at most {MAX_CSV_FILENAME_LENGTH} characters)"
+                )
+            names.append(candidate)
+
+        os.makedirs(temp_folder, exist_ok=True)
+        written: list[str] = []
+        try:
+            for name, (_base, data) in zip(names, csv_files):
+                written.append(name)
+                with open(os.path.join(temp_folder, name), "wb") as target:
+                    target.write(data)
+        except OSError as exc:
+            logger.exception("Exception while saving the CSV files of a ZIP: %s", exc)
+            for name in written:
+                try:
+                    os.remove(os.path.join(temp_folder, name))
+                except OSError:
+                    pass
+            return {"status": "error", "code": 500, "message": "The files could not be saved"}
+
+        return {
+            "status": "ok",
+            "code": 200,
+            "message": f"{len(names)} CSV file(s) uploaded and validated successfully",
+            "filenames": names,
+            "skipped": skipped,
+        }
+
+    @staticmethod
+    def _zip_error(message: str, errors: list | None = None) -> dict:
+        result = {"status": "error", "code": 400, "message": message}
+        if errors:
+            result["errors"] = errors
+        return result
+
+    @staticmethod
+    def _read_zip_csv_files(content: bytes) -> tuple[list[tuple[str, bytes]], list[str]]:
+        """The ``(base name, bytes)`` of every valid CSV in the archive, and the names of the skipped entries."""
+        try:
+            archive = zipfile.ZipFile(BytesIO(content))
+        except zipfile.BadZipFile:
+            raise ZipUploadError("The file is not a valid ZIP archive")
+
+        with archive:
+            entries = archive.infolist()
+            if len(entries) > MAX_ZIP_ENTRIES:
+                raise ZipUploadError(f"The ZIP has too many files: at most {MAX_ZIP_ENTRIES}")
+            if any(entry.flag_bits & 0x1 for entry in entries):
+                raise ZipUploadError("Encrypted ZIP files are not supported")
+
+            csv_files: list[tuple[str, bytes]] = []
+            skipped: list[str] = []
+            errors: list[dict] = []
+            total = 0
+            for entry in entries:
+                if _is_unsafe_zip_path(entry.filename.rstrip("/")):
+                    raise ZipUploadError(f"The ZIP contains an unsafe path: {entry.filename!r}")
+                if entry.is_dir():
+                    continue
+                if stat.S_ISLNK(entry.external_attr >> 16):
+                    raise ZipUploadError(f"The ZIP contains a symbolic link: {entry.filename!r}")
+
+                base_name = posixpath.basename(entry.filename)
+                if entry.filename.split("/", 1)[0] == "__MACOSX" or base_name.startswith("."):
+                    continue  # metadata that Finder and other tools add, not part of the data
+                if not base_name.lower().endswith(".csv"):
+                    skipped.append(entry.filename)
+                    continue
+
+                # The size in the header is only what the archive claims: the limits apply to what is read.
+                if entry.file_size > MAX_ZIP_CSV_SIZE or total + entry.file_size > MAX_ZIP_UNCOMPRESSED_SIZE:
+                    raise ZipUploadError("The ZIP is too large once decompressed")
+                try:
+                    with archive.open(entry) as source:
+                        data = source.read(MAX_ZIP_CSV_SIZE + 1)
+                except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError):
+                    # Corrupt data, a wrong CRC or size in the header, or a compression that is not supported.
+                    raise ZipUploadError(f"The ZIP is corrupt or uses an unsupported format: {entry.filename!r}")
+                total += len(data)
+                if len(data) > MAX_ZIP_CSV_SIZE or total > MAX_ZIP_UNCOMPRESSED_SIZE:
+                    raise ZipUploadError("The ZIP is too large once decompressed")
+
+                validation = validate_results_csv(data)
+                if not validation.is_valid:
+                    errors.extend(
+                        {"file": entry.filename, "row": e.row, "column": e.column, "message": e.message}
+                        for e in validation.detailed_errors
+                    )
+                    continue
+                csv_files.append((base_name, data))
+
+            if errors:
+                raise ZipUploadError("The ZIP contains CSV files that are not valid", errors)
+            if not csv_files:
+                raise ZipUploadError("The ZIP does not contain any CSV file")
+            return csv_files, skipped
 
     def upload_football_dataset(self, form, current_user) -> dict:
         """Create a football dataset from the CSV files in the user's temp folder (#18).

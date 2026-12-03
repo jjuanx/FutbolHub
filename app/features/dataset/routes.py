@@ -74,12 +74,15 @@ def list_dataset():
 @login_required
 def upload():
     file = request.files.get("file")
-    if file and (file.filename or "").lower().endswith(".csv"):
+    filename = ((file.filename or "") if file else "").lower()
+    if filename.endswith(".csv"):
         result = dataset_service.save_temp_csv(file, current_user)
+    elif filename.endswith(".zip"):
+        result = dataset_service.save_temp_zip(file, current_user)
     else:
         result = dataset_service.save_temp_uvl(file, current_user)
     payload = {"message": result["message"]}
-    for key in ("filename", "errors"):
+    for key in ("filename", "filenames", "skipped", "errors"):
         if key in result:
             payload[key] = result[key]
     return jsonify(payload), result["code"]

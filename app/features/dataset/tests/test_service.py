@@ -5,7 +5,7 @@ import shutil
 from datetime import datetime, timezone
 from io import BytesIO
 from types import SimpleNamespace
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import pytest
 from werkzeug.datastructures import FileStorage
@@ -16,6 +16,9 @@ from app.features.dataset.models import DSDownloadRecord, DSViewRecord, Football
 from app.features.dataset.repositories import AuthorRepository, DataSetRepository, DSMetaDataRepository
 from app.features.dataset.seeders import ACTIVITY_PROFILES, VIEWS_PER_DOWNLOAD, DatasetActivitySeeder
 from app.features.dataset.services import (
+    MAX_ZIP_ENTRIES,
+    MAX_ZIP_SIZE,
+    MAX_ZIP_UNCOMPRESSED_SIZE,
     DataSetService,
     DOIMappingService,
     DSDownloadRecordService,
@@ -507,3 +510,221 @@ def test_upload_dataset_is_partial_when_the_concept_is_not_a_number(test_app, cl
 
         assert (result["status"], result["code"]) == ("partial", 200)
         assert DSMetaDataRepository().get_by_id(dataset.ds_meta_data_id).concept_rec_id is None
+
+
+# --------------------------------------------------------------------------
+# ZIP upload (#30): unpacking, zip slip and zip bomb
+# --------------------------------------------------------------------------
+
+
+def _zip_bytes(entries, compression=ZIP_DEFLATED):
+    """A ZIP in memory from ``{entry name: bytes or str}``; the names are written as given (no sanitising)."""
+    buffer = BytesIO()
+    with ZipFile(buffer, "w", compression) as archive:
+        for name, content in entries.items():
+            info = ZipInfo("entry")
+            info.filename = name  # ZipInfo(name) would turn "\\" into "/" on Windows
+            archive.writestr(info, content, compress_type=compression)
+    return buffer.getvalue()
+
+
+def _zip_upload(content, filename="temporada.zip"):
+    if not isinstance(content, bytes):
+        content = _zip_bytes(content)
+    return FileStorage(stream=BytesIO(content), filename=filename, content_type="application/zip")
+
+
+def test_save_temp_zip_keeps_every_valid_csv_and_skips_the_rest(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        archive = {
+            "ida.csv": CSV_IDA,
+            "datos/vuelta.CSV": CSV_VUELTA,
+            "leeme.txt": "notas",
+            "__MACOSX/._ida.csv": b"\x00\x05",
+            ".DS_Store": b"\x00",
+        }
+
+        result = DataSetService().save_temp_zip(_zip_upload(archive), owner)
+
+        assert (result["status"], result["code"]) == ("ok", 200)
+        assert result["filenames"] == ["ida.csv", "vuelta.CSV"]
+        assert result["skipped"] == ["leeme.txt"]
+        assert sorted(os.listdir(owner.temp_folder())) == ["ida.csv", "vuelta.CSV"]
+
+
+def test_save_temp_zip_disambiguates_names_repeated_in_the_zip_and_in_the_temp_folder(
+    test_app, clean_database, monkeypatch, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        service = DataSetService()
+        assert service.save_temp_csv(_csv_upload("ida.csv"), owner)["filename"] == "ida.csv"
+
+        result = service.save_temp_zip(_zip_upload({"a/ida.csv": CSV_IDA, "b/ida.csv": CSV_VUELTA}), owner)
+
+        assert result["filenames"] == ["ida (1).csv", "ida (2).csv"]
+        assert sorted(os.listdir(owner.temp_folder())) == ["ida (1).csv", "ida (2).csv", "ida.csv"]
+
+
+def test_save_temp_zip_rejects_the_whole_zip_when_a_csv_is_invalid_and_names_the_file(
+    test_app, clean_database, monkeypatch, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        broken = f"{CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,x,1\n"
+
+        result = DataSetService().save_temp_zip(_zip_upload({"ida.csv": CSV_IDA, "jornada/rota.csv": broken}), owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert result["errors"][0]["file"] == "jornada/rota.csv"
+        assert result["errors"][0]["row"] == 2
+        assert not os.path.isdir(owner.temp_folder())
+
+
+def test_save_temp_zip_rejects_a_zip_without_csv_files(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+
+        result = DataSetService().save_temp_zip(_zip_upload({"leeme.txt": "notas", "datos/": ""}), owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert result["message"] == "The ZIP does not contain any CSV file"
+        assert not os.path.isdir(owner.temp_folder())
+
+
+def test_save_temp_zip_rejects_a_file_that_is_not_a_zip(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+
+        result = DataSetService().save_temp_zip(_zip_upload(b"esto no es un zip"), owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert result["message"] == "The file is not a valid ZIP archive"
+
+
+@pytest.mark.parametrize(
+    "evil_name",
+    [
+        "../evil.csv",
+        "datos/../../evil.csv",
+        "/etc/evil.csv",
+        "C:/evil.csv",
+        "..\\evil.csv",
+        "datos\\evil.csv",
+    ],
+)
+def test_save_temp_zip_rejects_zip_slip_paths_and_writes_nothing(
+    test_app, clean_database, monkeypatch, tmp_path, evil_name
+):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+
+        result = DataSetService().save_temp_zip(_zip_upload({"ida.csv": CSV_IDA, evil_name: CSV_VUELTA}), owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert "unsafe path" in result["message"]
+        assert not os.path.isdir(owner.temp_folder())
+        assert not (tmp_path / "evil.csv").exists()
+        assert not (tmp_path.parent / "evil.csv").exists()
+
+
+def test_save_temp_zip_rejects_symbolic_links(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        buffer = BytesIO()
+        with ZipFile(buffer, "w") as archive:
+            link = ZipInfo("enlace.csv")
+            link.external_attr = 0o120777 << 16  # S_IFLNK
+            archive.writestr(link, "/etc/passwd")
+
+        result = DataSetService().save_temp_zip(_zip_upload(buffer.getvalue()), owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert "symbolic link" in result["message"]
+
+
+def test_save_temp_zip_rejects_a_zip_with_too_many_entries(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        entries = {f"jornada_{n}.csv": CSV_IDA for n in range(MAX_ZIP_ENTRIES + 1)}
+
+        result = DataSetService().save_temp_zip(_zip_upload(entries), owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert "too many files" in result["message"]
+        assert not os.path.isdir(owner.temp_folder())
+
+
+def test_save_temp_zip_rejects_a_zip_bomb(test_app, clean_database, monkeypatch, tmp_path):
+    """A few KB of zeros that decompress to more than the per-file limit: nothing is saved."""
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        bomb = f"{CSV_HEADER}\n" + "0" * (11 * 1024 * 1024)
+        content = _zip_bytes({"enorme.csv": bomb})
+        assert len(content) < 100 * 1024  # it really is small compressed
+
+        result = DataSetService().save_temp_zip(_zip_upload(content), owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert "too large once decompressed" in result["message"]
+        assert not os.path.isdir(owner.temp_folder())
+
+
+def test_save_temp_zip_limits_what_is_read_and_not_the_size_in_the_header(
+    test_app, clean_database, monkeypatch, tmp_path
+):
+    """The size an entry declares can be forged: the limit also applies to the bytes really decompressed."""
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        content = bytearray(_zip_bytes({"enorme.csv": f"{CSV_HEADER}\n" + "0" * (11 * 1024 * 1024)}))
+        # Overwrite the uncompressed size (central directory and local header) with a small number.
+        for signature, offset in ((b"PK\x01\x02", 24), (b"PK\x03\x04", 22)):
+            start = bytes(content).index(signature) + offset
+            content[start : start + 4] = (100).to_bytes(4, "little")
+
+        result = DataSetService().save_temp_zip(_zip_upload(bytes(content)), owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert "corrupt" in result["message"] or "too large" in result["message"]
+        assert not os.path.isdir(owner.temp_folder())
+
+
+def test_save_temp_zip_rejects_csv_files_that_together_exceed_the_decompressed_limit(
+    test_app, clean_database, monkeypatch, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        # Each file is under the per-file limit; together they are over the total one.
+        filler = f"{CSV_HEADER}\n" + "0" * (9 * 1024 * 1024)
+        count = MAX_ZIP_UNCOMPRESSED_SIZE // (9 * 1024 * 1024) + 1
+        assert count <= MAX_ZIP_ENTRIES
+        content = _zip_bytes({f"parte_{n}.csv": filler for n in range(count)})
+
+        result = DataSetService().save_temp_zip(_zip_upload(content), owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert "too large once decompressed" in result["message"]
+        assert not os.path.isdir(owner.temp_folder())
+
+
+def test_save_temp_zip_rejects_an_uploaded_archive_over_the_size_limit(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+
+        result = DataSetService().save_temp_zip(_zip_upload(b"0" * (MAX_ZIP_SIZE + 1)), owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert "too large" in result["message"]
