@@ -69,9 +69,14 @@ borrador y actualización de una base con el esquema anterior. Ejecutar:
 docker compose -f docker/docker-compose.dev.yml exec -T -e FLASK_ENV=testing web pytest -q app/features/fakenodo/tests
 ```
 
-La rama `28-fakenodo-versiones` parte provisionalmente de
-`27-fakenodo-endpoints`. Antes de integrar la #28 hay que incorporar la #27
-aprobada desde `trunk` y aplicar las correcciones que resulten de su revisión.
+La rama `28-fakenodo-versiones` incorpora el `trunk` actualizado al
+30/11/2026, con la #27 aprobada e integrada en `1caef99`, su prueba de la
+ruta SQLite por defecto y los cambios de MariaDB 10.7.4 de la #51.
+La #28 fue aprobada por Alejandro el 01/12/2026 en la
+[revisión de la issue](https://github.com/jjuanx/FutbolHub/issues/28#issuecomment-7307159771).
+El 02/12/2026 se incorporó el `trunk` actualizado y se integró la #28 después
+de pasar la suite completa local (530 pruebas), estilo y todos los checks
+de GitHub en `984e454`. Las observaciones no bloqueantes se documentan abajo.
 Esta implementación tampoco sustituye las tareas de interfaz y cliente de
 versionado de #35/#38 ni la configuración de conexión de la #29.
 
@@ -80,6 +85,28 @@ incluir las regresiones unitarias y de servicio de Zenodo y de servicio de
 datasets. Black, isort y flake8 correctos sobre la feature. También se
 comprobó el ciclo por HTTP real a través de nginx: edición conservando DOI,
 nueva versión con DOI distinto y concepto común, y bytes antiguos intactos.
+
+Validación del 30/11/2026, tras incorporar la #27 integrada: 82 pruebas
+correctas entre Fakenodo, Zenodo y el servicio de datasets contra el servidor
+aislado de MariaDB 10.7.4 (versión comprobada mediante SQL). Black, isort y
+flake8 correctos sobre la feature. Se conserva la nueva prueba de la ruta
+SQLite por defecto de la #27.
+
+## Observaciones de la revisión
+
+- Si se elimina el almacén SQLite, sus IDs y DOIs simulados vuelven a
+  empezar. `rosemary clear:uploads` también lo elimina porque está bajo
+  `uploads/`, pero no borra los DOI guardados en MariaDB. No usar esa limpieza
+  aislada si se quiere conservar la relación entre el hub y Fakenodo; para
+  datos desechables debe coordinarse el reinicio de ambos almacenes.
+- `links.latest_draft` devuelve el registro de mayor ID del concepto: cuando
+  no existe un borrador, apunta al último publicado. El cliente de #35 debe
+  ejecutar `actions/newversion`, seguir el enlace de esa respuesta y comprobar
+  `submitted == false` antes de modificar archivos. No asumir que el enlace
+  de una consulta arbitraria siempre identifica un borrador.
+
+Son límites documentados, no cambios de comportamiento respecto a la rama
+aprobada. No se modifican las reglas de versionado en esta actualización.
 
 Referencias del protocolo: [API de depósitos de Zenodo](https://developers.zenodo.org/)
 y [gestión de versiones](https://help.zenodo.org/docs/deposit/manage-versions/).

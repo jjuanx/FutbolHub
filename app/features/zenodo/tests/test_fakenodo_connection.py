@@ -42,6 +42,7 @@ def test_dataset_upload_uses_fakenodo_without_a_token(test_client, local_fakenod
     response = test_client.post(
         "/dataset/upload",
         data={
+            "dataset_type": "uvl",
             "title": "Local dataset",
             "desc": "Published without a Zenodo token",
             "publication_type": "none",

@@ -51,16 +51,17 @@ archivo UVL a través de las rutas del hub y publica el dataset en Fakenodo.
 Comprueba el DOI, el concepto guardado en MariaDB y el enlace de la página.
 También prueba `/zenodo/test`. Los archivos y SQLite se aíslan temporalmente.
 
-La subida validada aquí es la UVL que está disponible en la base de esta rama.
-La subida CSV y su sincronización dependen de las #18/#24; no se adelantan sus
-cambios. El versionado de Fakenodo viene de #28.
+La subida publicada y validada aquí es UVL, que el hub sigue admitiendo junto
+al tipo fútbol. La #18 ya permite crear datasets CSV localmente; su
+sincronización con Fakenodo corresponde a la #24 y no se implementa en esta
+tarea. El versionado de Fakenodo viene de la #28 ya integrada.
 
 Las pruebas Selenium existentes se adaptan al proveedor configurado y al
 rótulo `Repository record`; su ejecución requiere el Grid completo.
 
-Esta rama parte provisionalmente de `28-fakenodo-versiones`, que incluye la
-#27. Queda pendiente actualizarla con la integración y las correcciones de
-esas ramas, obtener la revisión de Juan María y ejecutar CI antes de integrar.
+La rama se actualiza el 03/12/2026 con `trunk` en `3e43ba2`, incluidas #27,
+#28 y la subida CSV de #18. Quedan pendientes la revisión de Juan María y
+el CI en verde antes de integrar. No se integra automáticamente.
 
 Validación del 29/11/2026: 117 pruebas correctas entre Fakenodo, Zenodo y las
 pruebas de integración y servicio de datasets. Black, isort y flake8 correctos
