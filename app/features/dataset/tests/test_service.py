@@ -15,7 +15,10 @@ from app.features.auth.repositories import UserRepository
 from app.features.dataset.models import DSDownloadRecord, DSViewRecord, FootballDataSet, PublicationType
 from app.features.dataset.repositories import AuthorRepository, DataSetRepository, DSMetaDataRepository
 from app.features.dataset.seeders import ACTIVITY_PROFILES, VIEWS_PER_DOWNLOAD, DatasetActivitySeeder
+from app.features.dataset import services as dataset_services
+from app.features.dataset.github_import import GitHubImportError
 from app.features.dataset.services import (
+    MAX_GITHUB_ENTRIES,
     MAX_ZIP_ENTRIES,
     MAX_ZIP_SIZE,
     MAX_ZIP_UNCOMPRESSED_SIZE,
@@ -728,3 +731,255 @@ def test_save_temp_zip_rejects_an_uploaded_archive_over_the_size_limit(test_app,
 
         assert (result["status"], result["code"]) == ("error", 400)
         assert "too large" in result["message"]
+
+
+# --------------------------------------------------------------------------
+# Import from GitHub (#31): the repository ZIP goes through the treatment of #30
+# --------------------------------------------------------------------------
+
+
+def _repository_zip(files, root="espana-main"):
+    """The ZIP that GitHub serves: everything under one ``<repository>-<branch>/`` directory."""
+    return _zip_bytes({f"{root}/{name}": content for name, content in files.items()})
+
+
+@pytest.fixture
+def github(monkeypatch):
+    """GitHub without network: ``github.zip`` is what the download returns; ``github.requested`` the sources asked."""
+
+    class FakeGithub:
+        zip = None
+        error = None
+        requested = []
+
+        def fetch(self, source):
+            self.requested.append(source)
+            if self.error:
+                raise self.error
+            return self.zip
+
+    fake = FakeGithub()
+    fake.requested = []
+    monkeypatch.setattr(dataset_services, "fetch_repository_zip", fake.fetch)
+    return fake
+
+
+def _import(owner, url="https://github.com/openfootball/espana", branch=None, folder=None):
+    return DataSetService().import_github_repository(url, branch, folder, owner)
+
+
+def test_import_github_keeps_the_csv_files_of_the_whole_repository(
+    test_app, clean_database, monkeypatch, tmp_path, github
+):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        github.zip = _repository_zip(
+            {"2024-25/ida.csv": CSV_IDA, "2024-25/vuelta.csv": CSV_VUELTA, "README.md": "datos", "src/app.py": "x"}
+        )
+
+        result = _import(owner)
+
+        assert (result["status"], result["code"]) == ("ok", 200)
+        assert result["filenames"] == ["ida.csv", "vuelta.csv"]
+        assert sorted(os.listdir(owner.temp_folder())) == ["ida.csv", "vuelta.csv"]
+        assert (github.requested[0].owner, github.requested[0].repo) == ("openfootball", "espana")
+
+
+def test_import_github_passes_the_branch_and_the_folder_and_takes_only_that_folder(
+    test_app, clean_database, monkeypatch, tmp_path, github
+):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        broken = f"{CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,x,1\n"
+        github.zip = _repository_zip(
+            {"2024-25/ida.csv": CSV_IDA, "2023-24/rota.csv": broken, "ida-2024.csv": CSV_VUELTA}
+        )
+
+        result = _import(owner, branch="temporada", folder="/2024-25/")
+
+        assert result["filenames"] == ["ida.csv"]  # the broken file and the root one are outside the folder
+        assert (github.requested[0].branch, github.requested[0].folder) == ("temporada", "2024-25")
+
+
+def test_import_github_accepts_a_tree_url_with_branch_and_folder(
+    test_app, clean_database, monkeypatch, tmp_path, github
+):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        github.zip = _repository_zip({"2024-25/ida.csv": CSV_IDA, "otra/vuelta.csv": CSV_VUELTA})
+
+        result = _import(owner, url="https://github.com/openfootball/espana/tree/main/2024-25")
+
+        assert result["filenames"] == ["ida.csv"]
+        assert (github.requested[0].branch, github.requested[0].folder) == ("main", "2024-25")
+
+
+def test_import_github_does_not_count_the_files_it_does_not_read_against_the_zip_limit(
+    test_app, clean_database, monkeypatch, tmp_path, github
+):
+    """A repository has far more files than the 100 of an uploaded ZIP; only the CSV files are limited."""
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        files = {f"src/modulo_{n}.py": "x" for n in range(MAX_ZIP_ENTRIES * 3)}
+        github.zip = _repository_zip({**files, "datos/ida.csv": CSV_IDA})
+
+        result = _import(owner)
+
+        assert result["filenames"] == ["ida.csv"]
+
+
+def test_import_github_rejects_a_repository_with_too_many_files(
+    test_app, clean_database, monkeypatch, tmp_path, github
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(dataset_services, "MAX_GITHUB_ENTRIES", 20)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        github.zip = _repository_zip({f"f{n}.txt": "x" for n in range(21)})
+
+        result = _import(owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert "too many files" in result["message"]
+    assert MAX_GITHUB_ENTRIES > MAX_ZIP_ENTRIES
+
+
+def test_import_github_rejects_more_csv_files_than_an_uploaded_zip_may_have(
+    test_app, clean_database, monkeypatch, tmp_path, github
+):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        github.zip = _repository_zip({f"datos/jornada_{n}.csv": CSV_IDA for n in range(MAX_ZIP_ENTRIES + 1)})
+
+        result = _import(owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert "too many CSV files" in result["message"]
+        assert not os.path.isdir(owner.temp_folder())
+
+
+def test_import_github_rejects_it_all_when_a_csv_is_invalid_and_names_the_file_inside_the_repository(
+    test_app, clean_database, monkeypatch, tmp_path, github
+):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        broken = f"{CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,x,1\n"
+        github.zip = _repository_zip({"2024-25/ida.csv": CSV_IDA, "2024-25/rota.csv": broken})
+
+        result = _import(owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert (result["errors"][0]["file"], result["errors"][0]["row"]) == ("2024-25/rota.csv", 2)
+        assert not os.path.isdir(owner.temp_folder())
+
+
+def test_import_github_says_so_when_there_are_no_csv_files(test_app, clean_database, monkeypatch, tmp_path, github):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        github.zip = _repository_zip({"README.md": "datos", "datos/ida.csv": CSV_IDA})
+
+        whole = _import(owner, folder="vacia")
+        github.zip = _repository_zip({"README.md": "datos"})
+        nothing = _import(owner)
+
+        assert whole["message"] == "No CSV file found in the folder vacia"
+        assert nothing["message"] == "No CSV file found in the repository"
+        assert not os.path.isdir(owner.temp_folder())
+
+
+def test_import_github_ignores_a_symbolic_link_outside_the_folder_but_not_inside_it(
+    test_app, clean_database, monkeypatch, tmp_path, github
+):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+
+        def with_link(where):
+            buffer = BytesIO()
+            with ZipFile(buffer, "w") as archive:
+                archive.writestr(ZipInfo("espana-main/datos/ida.csv"), CSV_IDA)
+                link = ZipInfo(f"espana-main/{where}/enlace.csv")
+                link.external_attr = 0o120777 << 16  # S_IFLNK
+                archive.writestr(link, "/etc/passwd")
+            return buffer.getvalue()
+
+        github.zip = with_link("docs")
+        outside = _import(owner, folder="datos")
+        github.zip = with_link("datos")
+        inside = _import(owner, folder="datos")
+
+        assert outside["filenames"] == ["ida.csv"]
+        assert (inside["status"], inside["code"]) == ("error", 400)
+        assert "symbolic link" in inside["message"]
+
+
+def test_import_github_still_rejects_zip_slip_paths(test_app, clean_database, monkeypatch, tmp_path, github):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        github.zip = _zip_bytes({"espana-main/datos/ida.csv": CSV_IDA, "espana-main/../../evil.csv": CSV_VUELTA})
+
+        result = _import(owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert "unsafe path" in result["message"]
+        assert not os.path.isdir(owner.temp_folder())
+
+
+def test_import_github_rejects_a_zip_bomb_inside_the_repository(
+    test_app, clean_database, monkeypatch, tmp_path, github
+):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        github.zip = _repository_zip({"datos/enorme.csv": f"{CSV_HEADER}\n" + "0" * (11 * 1024 * 1024)})
+
+        result = _import(owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert "too large once decompressed" in result["message"]
+
+
+def test_import_github_reports_what_github_says_with_its_status(
+    test_app, clean_database, monkeypatch, tmp_path, github
+):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        github.error = GitHubImportError("The repository openfootball/espana does not exist or is private", 404)
+
+        result = _import(owner)
+
+        assert (result["status"], result["code"]) == ("error", 404)
+        assert "does not exist or is private" in result["message"]
+        assert not os.path.isdir(owner.temp_folder())
+
+
+def test_import_github_does_not_ask_github_for_an_invalid_url(test_app, clean_database, monkeypatch, tmp_path, github):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+
+        result = _import(owner, url="https://evil.com/openfootball/espana")
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert github.requested == []
+
+
+def test_import_github_rejects_a_download_that_is_not_a_zip(test_app, clean_database, monkeypatch, tmp_path, github):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        github.zip = b"<html>not a zip</html>"
+
+        result = _import(owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert result["message"] == "The file is not a valid ZIP archive"

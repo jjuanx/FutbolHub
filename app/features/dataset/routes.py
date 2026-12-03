@@ -88,6 +88,20 @@ def upload():
     return jsonify(payload), result["code"]
 
 
+@dataset_bp.route("/dataset/file/github", methods=["POST"])
+@login_required
+def import_github():
+    data = request.get_json(silent=True) or {}
+    result = dataset_service.import_github_repository(
+        data.get("url"), data.get("branch"), data.get("folder"), current_user
+    )
+    payload = {"message": result["message"]}
+    for key in ("filenames", "errors"):
+        if key in result:
+            payload[key] = result[key]
+    return jsonify(payload), result["code"]
+
+
 @dataset_bp.route("/dataset/file/delete", methods=["POST"])
 @login_required
 def delete():

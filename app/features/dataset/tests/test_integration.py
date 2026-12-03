@@ -481,3 +481,91 @@ def test_temp_zip_upload_rejects_a_zip_slip_archive(test_client, monkeypatch, tm
     assert response.status_code == 400
     assert "unsafe path" in response.get_json()["message"]
     assert not (tmp_path.parent / "evil.csv").exists()
+
+
+# ── Import from GitHub (#31) ────────────────────────────────────────────────
+
+
+@pytest.fixture
+def github_repository(monkeypatch):
+    """GitHub without network: ``github_repository["zip"]`` is the repository the download returns."""
+    from app.features.dataset import services as dataset_services
+
+    state = {"zip": None, "error": None}
+
+    def fake_fetch(source):
+        if state["error"]:
+            raise state["error"]
+        return state["zip"]
+
+    monkeypatch.setattr(dataset_services, "fetch_repository_zip", fake_fetch)
+    return state
+
+
+def test_github_import_unpacks_the_csv_files_of_the_repository_and_each_can_be_deleted(
+    test_client, monkeypatch, tmp_path, github_repository
+):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+    github_repository["zip"] = _zip_with(
+        {
+            "espana-main/2024-25/ida.csv": f"{_CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,1,1\n",
+            "espana-main/README.md": "datos",
+        }
+    )
+
+    response = test_client.post(
+        "/dataset/file/github", json={"url": "https://github.com/openfootball/espana", "folder": "2024-25"}
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["filenames"] == ["ida.csv"]
+    assert test_client.post("/dataset/file/delete", json={"file": "ida.csv"}).status_code == 200
+
+
+def test_github_import_answers_with_the_status_and_message_of_a_missing_repository(
+    test_client, monkeypatch, tmp_path, github_repository
+):
+    from app.features.dataset.github_import import GitHubImportError
+
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+    github_repository["error"] = GitHubImportError("The repository o/r does not exist or is private", 404)
+
+    response = test_client.post("/dataset/file/github", json={"url": "https://github.com/o/r"})
+
+    assert response.status_code == 404
+    assert response.get_json()["message"] == "The repository o/r does not exist or is private"
+
+
+def test_github_import_reports_the_file_and_row_of_an_invalid_csv(
+    test_client, monkeypatch, tmp_path, github_repository
+):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+    github_repository["zip"] = _zip_with(
+        {"espana-main/datos/rota.csv": f"{_CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,x,1\n"}
+    )
+
+    response = test_client.post("/dataset/file/github", json={"url": "https://github.com/o/r"})
+
+    assert response.status_code == 400
+    error = response.get_json()["errors"][0]
+    assert (error["file"], error["row"]) == ("datos/rota.csv", 2)
+
+
+@pytest.mark.parametrize("body", [None, {}, {"url": ""}, {"url": "https://evil.com/o/r"}, {"url": "no es una url"}])
+def test_github_import_rejects_a_missing_or_foreign_url(test_client, monkeypatch, tmp_path, github_repository, body):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+
+    response = test_client.post("/dataset/file/github", json=body)
+
+    assert response.status_code == 400
+
+
+def test_github_import_redirects_anonymous_visitors_to_login(test_client):
+    response = test_client.post("/dataset/file/github", json={"url": "https://github.com/o/r"}, follow_redirects=False)
+
+    assert response.status_code == 302
+    assert "/login" in response.headers["Location"]
