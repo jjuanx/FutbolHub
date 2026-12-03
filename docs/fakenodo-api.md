@@ -81,6 +81,7 @@ como MariaDB 10.7.4. Black, isort y flake8 correctos sobre la feature.
 El CI completo de `cc7f5d7` terminó en verde antes de integrar la #27 en
 `trunk` el 30/11/2026.
 
-La edición de metadatos y nuevas versiones pertenecen a la #28. El cambio
+La edición de metadatos y nuevas versiones se documentan en
+[versionado de Fakenodo (#28)](fakenodo-versiones.md). El cambio
 de `ZENODO_API_URL` y enlaces de interfaz pertenece a la #29: esta tarea no
 cambia el proveedor configurado en el hub.

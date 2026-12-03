@@ -296,3 +296,41 @@ def test_to_dict_exposes_the_version_and_the_concept_doi(test_app, clean_databas
         data = dataset.to_dict()
         assert data["version"] == "v2.1"
         assert data["dataset_concept_doi"] == "10.5281/zenodo.100"
+
+
+def _make_football(user, title="LaLiga 2024-25", doi=None):
+    meta = DSMetaDataRepository().create(
+        title=title,
+        description="Resultados",
+        publication_type=PublicationType.OTHER,
+        dataset_doi=doi,
+    )
+    dataset = FootballDataSet(
+        user_id=user.id,
+        ds_meta_data_id=meta.id,
+        competition="LaLiga",
+        country="España",
+        season="2024-25",
+        number_of_teams=20,
+        data_source="openfootball",
+    )
+    db.session.add(dataset)
+    db.session.commit()
+    return dataset
+
+
+def test_user_listings_include_the_football_datasets(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        other = _make_user("other@example.com")
+        uvl = _make_dataset(owner, title="Uvl")
+        local = _make_football(owner, title="Local football")
+        synced = _make_football(owner, title="Synced football", doi="10.1234/football")
+        _make_football(other, title="Theirs")
+
+        repo = DataSetRepository()
+        assert {d.id for d in repo.get_unsynchronized(owner.id)} == {uvl.id, local.id}
+        assert [d.id for d in repo.get_synchronized(owner.id)] == [synced.id]
+        assert isinstance(repo.get_unsynchronized_dataset(owner.id, local.id), FootballDataSet)
+        assert repo.get_unsynchronized_dataset(owner.id, synced.id) is None
+        assert repo.get_unsynchronized_dataset(other.id, local.id) is None

@@ -1,5 +1,31 @@
 # Decisiones del Equipo — FutbolHub
 
+### 02/12/2026 — Correcciones de la revisión de Render (#8)
+
+- Se retiran el host y puerto del documento público de evidencias.
+- Manuel confirma el despliegue Live de `main` en `9ba167f`, Auto-Deploy Off
+  y Health Check Path `/` guardados y que su compañero guardó el secreto del
+  deploy hook para #9. No se publica su valor.
+- `SELECT VERSION()` autenticado informa 11.6.2, distinto del acuerdo de
+  #51. El seguimiento TLS y esa diferencia se registran en
+  [#52](https://github.com/jjuanx/FutbolHub/issues/52), sin cambiar producción.
+- Corrección de la revisión de Alejandro del 01/12/2026; pendiente de CI e
+  integración. Detalles en la [evidencia de Render](../evidencias/render-2026-11-30.md).
+
+### 29/11/2026 — Propuesta de versionado de Fakenodo (#28)
+
+- **Propuesta de Manuel:** separar edición pendiente de metadatos y nuevas
+  versiones de archivos. Publicar metadatos conserva el DOI; publicar archivos
+  distintos crea un DOI por registro, agrupado mediante `conceptrecid` y
+  `conceptdoi`. Los archivos de las versiones anteriores no se sobrescriben.
+- **Compatibilidad:** actualización automática del SQLite de #27 y un único
+  borrador por concepto. No se cambia MariaDB ni la configuración de producción.
+- **Estado:** aprobada por Alejandro el 01/12/2026 e integrada en `trunk`
+  el 02/12/2026, con 530 pruebas locales y CI completo en verde en `984e454`.
+  Se documentan las observaciones
+  no bloqueantes sobre limpieza del almacén y `latest_draft`. Véase
+  [el contrato y las pruebas](../fakenodo-versiones.md).
+
 ### 29/11/2026 — Almacenamiento local de Fakenodo (#27)
 
 - **Propuesta de Manuel:** almacenar depósitos y bytes de archivos en SQLite
@@ -108,3 +134,11 @@ Esta página recoge de forma cronológica todas las decisiones técnicas, arquit
 - **Motivo:** filess.io no permite crear la base de datos con MariaDB 12; la versión que ofrece es la 10.7.4. Se cambian todos los entornos, y no solo producción, para que el CI pruebe contra la misma versión que se despliega. Vagrant ya no usaba la 12 y no participa en el CI ni en el despliegue.
 - **Consecuencia:** el cliente `mariadb` 11.8 de las imágenes de la app exige TLS y el servidor 10.7.4 no lo ofrece, lo que rompía `wait-for-db.sh`, `init-testing-db.sh`, los entrypoints y `rosemary db:console` (el CI no lo detectaba porque la app usa PyMySQL). Se resuelve con `docker/mariadb/client.cnf` (`skip-ssl`). No empeora la seguridad, porque la app ya conecta sin TLS.
 - **Riesgos asumidos:** la 10.7 no tiene soporte desde febrero de 2023, y la conexión con filess.io sigue sin cifrar, como antes de este cambio. Ver registro detallado en [`docs/decisiones/2026-11-29-mariadb-10-7-4.md`](https://github.com/jjuanx/FutbolHub/blob/trunk/docs/decisiones/2026-11-29-mariadb-10-7-4.md), issue #51.
+
+---
+
+### 29/11/2026 — Cambios solicitados en una revisión: se corrigen sin otra revisión (#50)
+- **Decisión:** cuando una revisión termina en **❌ Cambios solicitados**, el responsable corrige en la misma rama y responde en la issue con un comentario **`## Cambios aplicados`** que contesta cada punto y cita el commit. Con eso la issue se puede integrar en `trunk` y cerrar **sin otra revisión** de lo ya comentado. Si la corrección cambia algo que el revisor no había visto, se pide una revisión nueva. La tomó el PM el 27/11/2026, a raíz de #16, y se registra al adaptar el proceso.
+- **Motivo:** la segunda revisión solo confirmaba que se había hecho lo que el revisor ya había pedido por escrito, y retrasaba la integración hasta 48 h más. Mientras, la rama se aleja de `trunk` y las tareas que dependen de ella esperan. La trazabilidad no se pierde: la petición y la respuesta, con su commit, quedan en la issue.
+- **Cómo se aplica:** CONTRIBUTING (secciones 1, 6, 9 y 10) y `CI_issue_closed.yml`. El workflow acepta como última revisión un «❌ Cambios solicitados» si después hay un comentario `## Cambios aplicados` del responsable de la tabla *Seguimiento* que cite un commit existente del repositorio. Las reglas están en `.github/scripts/review-check.js`, con pruebas que ejecuta `CI_scripts.yml`.
+- **Aprobación y corrección del acta:** la regla la hablaron el PM y el equipo, y el PM la confirma el 02/12/2026. Corrige la §7.4 del acta fundacional, que pedía integrar «con el visto bueno» del revisor. La §9 del acta pide aprobar las modificaciones en reunión; se registra aquí para que quede constancia.
