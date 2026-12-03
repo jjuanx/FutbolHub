@@ -96,6 +96,56 @@ class DataSetForm(FlaskForm):
         return [fm.get_feature_model() for fm in self.feature_models]
 
 
+class EditDataSetForm(FlaskForm):
+    """Metadata an owner can edit once a dataset exists (#37).
+
+    Authors, files and the DOI are not editable here. The football fields are only shown, and only
+    applied, when the dataset is a football one.
+    """
+
+    title = StringField("Title", validators=[DataRequired(), Length(max=120)])
+    desc = TextAreaField("Description", validators=[DataRequired()])
+    publication_type = SelectField(
+        "Publication type",
+        choices=[(pt.value, pt.name.replace("_", " ").title()) for pt in PublicationType],
+        validators=[DataRequired()],
+    )
+    publication_doi = StringField("Publication DOI", validators=[Optional(), URL(), Length(max=120)])
+    tags = StringField("Tags (separated by commas)", validators=[Optional(), Length(max=120)])
+    competition = StringField("Competition", validators=[Optional(), Length(max=120)])
+    country = StringField("Country", validators=[Optional(), Length(max=120)])
+    data_source = StringField("Source of the data", validators=[Optional(), Length(max=255)])
+
+    submit = SubmitField("Save changes")
+
+    @classmethod
+    def from_dataset(cls, dataset):
+        meta = dataset.ds_meta_data
+        return cls(
+            title=meta.title,
+            desc=meta.description,
+            publication_type=meta.publication_type.value,
+            publication_doi=meta.publication_doi,
+            tags=meta.tags,
+            competition=getattr(dataset, "competition", None),
+            country=getattr(dataset, "country", None),
+            data_source=getattr(dataset, "data_source", None),
+        )
+
+    def get_changes(self):
+        """The submitted values, keyed by the model attribute they edit."""
+        return {
+            "title": self.title.data,
+            "description": self.desc.data,
+            "publication_type": PublicationType(self.publication_type.data),
+            "publication_doi": self.publication_doi.data,
+            "tags": self.tags.data,
+            "competition": self.competition.data,
+            "country": self.country.data,
+            "data_source": self.data_source.data,
+        }
+
+
 class ResultsFileForm(FlaskForm):
     filename = StringField("CSV filename", validators=[DataRequired(), Length(max=120)])
 
