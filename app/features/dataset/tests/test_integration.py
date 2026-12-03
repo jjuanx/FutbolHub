@@ -326,6 +326,46 @@ def test_the_dataset_page_offers_the_edit_link_only_to_the_owner(test_client):
     assert f"/dataset/{dataset_id}/edit" not in test_client.get("/doi/10.1234/linked/").get_data(as_text=True)
 
 
+@pytest.mark.parametrize(
+    "field, value, accepted",
+    [
+        ("title", "t" * 120, True),
+        ("title", "t" * 121, False),
+        ("publication_doi", "https://doi.org/" + "a" * 104, True),
+        ("publication_doi", "https://doi.org/" + "a" * 105, False),
+        ("tags", "g" * 120, True),
+        ("tags", "g" * 121, False),
+    ],
+)
+def test_edit_accepts_120_characters_and_rejects_121_in_title_doi_and_tags(test_client, field, value, accepted):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Untouched").id
+
+    response = test_client.post(f"/dataset/{dataset_id}/edit", data={**EDIT_FORM, field: value})
+
+    with test_client.application.app_context():
+        meta = DSMetaDataRepository().get_by_id(DataSetRepository().get_by_id(dataset_id).ds_meta_data_id)
+        if accepted:
+            assert response.status_code == 302
+            assert getattr(meta, field) == value
+        else:
+            assert response.status_code == 400
+            assert meta.title == "Untouched"
+            assert getattr(meta, field) != value
+
+
+def test_saving_the_edit_confirms_it_on_the_list_of_datasets(test_client):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Before").id
+
+    response = test_client.post(f"/dataset/{dataset_id}/edit", data=EDIT_FORM, follow_redirects=True)
+
+    assert response.status_code == 200
+    assert "Dataset metadata updated." in response.get_data(as_text=True)
+
+
 # --------------------------------------------------------------------------
 # Football upload (#18)
 # --------------------------------------------------------------------------

@@ -255,7 +255,7 @@ class DataSetService(BaseService):
         except Exception as exc:
             self.repository.session.rollback()
             logger.exception("Exception while editing the metadata of dataset %s: %s", dataset.id, exc)
-            return {"status": "error", "code": 500, "message": str(exc)}
+            return {"status": "error", "code": 500, "message": "The metadata could not be saved"}
 
         return {"status": "ok", "code": 200, "message": "Metadata updated", "changes": changes}
 

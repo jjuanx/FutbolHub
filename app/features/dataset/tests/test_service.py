@@ -5,6 +5,7 @@ import shutil
 from datetime import datetime, timezone
 from io import BytesIO
 from types import SimpleNamespace
+from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import pytest
@@ -523,6 +524,21 @@ def test_update_metadata_without_changes_reports_none(test_app, clean_database):
         )
 
         assert (result["status"], result["code"], result["changes"]) == ("ok", 200, {})
+
+
+def test_update_metadata_does_not_leak_database_errors(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Draft")
+        service = DataSetService()
+
+        with patch.object(service.repository.session, "commit", side_effect=Exception("SELECT secret FROM users")):
+            result = service.update_metadata(dataset, {"title": "Changed"}, owner)
+
+        assert (result["status"], result["code"]) == ("error", 500)
+        assert result["message"] == "The metadata could not be saved"
+        assert "secret" not in result["message"]
+        assert DSMetaData.query.one().title == "Draft"
 
 
 def test_update_metadata_rejects_anyone_but_the_owner(test_app, clean_database):

@@ -3,6 +3,7 @@ import uuid
 
 from flask import (
     abort,
+    flash,
     jsonify,
     make_response,
     redirect,
@@ -83,6 +84,7 @@ def edit_dataset(dataset_id):
     if request.method == "POST" and form.validate_on_submit():
         result = dataset_service.update_metadata(dataset, form.get_changes(), current_user)
         if result["code"] == 200:
+            flash("Dataset metadata updated.", "success")
             return redirect(url_for("dataset.list_dataset"))
         form.title.errors.append(result["message"])
     status = 400 if request.method == "POST" else 200
