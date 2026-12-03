@@ -12,11 +12,11 @@ from werkzeug.datastructures import FileStorage
 
 from app import db
 from app.features.auth.repositories import UserRepository
+from app.features.dataset import services as dataset_services
+from app.features.dataset.github_import import GitHubImportError
 from app.features.dataset.models import DSDownloadRecord, DSViewRecord, FootballDataSet, PublicationType
 from app.features.dataset.repositories import AuthorRepository, DataSetRepository, DSMetaDataRepository
 from app.features.dataset.seeders import ACTIVITY_PROFILES, VIEWS_PER_DOWNLOAD, DatasetActivitySeeder
-from app.features.dataset import services as dataset_services
-from app.features.dataset.github_import import GitHubImportError
 from app.features.dataset.services import (
     MAX_GITHUB_ENTRIES,
     MAX_ZIP_ENTRIES,
