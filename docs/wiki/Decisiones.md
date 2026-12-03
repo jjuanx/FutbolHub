@@ -7,8 +7,10 @@
 - Se evitan duplicados con concurrencia y GitHub Deployments. `/health`
   comprueba SQL y `RENDER_GIT_COMMIT`; una versión antigua con HTTP 200 no
   confirma el despliegue nuevo. Los fallos abren una incidencia de prioridad alta.
-- **Estado:** propuesta implementada en `9-cd-render`, pendiente de revisión
-  y posterior entrega a `main` para validar el despliegue real. Véase la
+- **Estado:** revisión recibida sobre `695398a`; se corrige el marker de
+  integración de las pruebas de salud solicitado por el revisor. Pendientes
+  el CI de la corrección, la integración en `trunk` y la posterior entrega
+  0.2.0 a `main` para validar el despliegue real. Véase la
   [guía de despliegue continuo](../despliegue-continuo.md).
 
 ### 02/12/2026 — Correcciones de la revisión de Render (#8)

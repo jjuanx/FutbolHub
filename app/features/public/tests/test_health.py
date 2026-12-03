@@ -2,7 +2,10 @@
 
 from unittest.mock import patch
 
+import pytest
 from sqlalchemy.exc import SQLAlchemyError
+
+pytestmark = pytest.mark.integration
 
 
 def test_health_checks_database_and_reports_render_commit(test_client, monkeypatch):
