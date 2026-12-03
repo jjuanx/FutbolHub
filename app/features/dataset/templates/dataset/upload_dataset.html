@@ -492,6 +492,7 @@
 
                 <p class="text-muted mb-2">
                     CSV columns: <code>jornada,fecha,local,visitante,goles_local,goles_visitante</code>.
+                    Upload the CSV files one by one or all together in a ZIP (the CSV files of the ZIP are kept).
                     Each file is checked when you upload it, and all of them again together with the season.
                 </p>
 
@@ -507,8 +508,8 @@
                     Dropzone.options.csvDropzone = {
                         url: "/dataset/file/upload",
                         paramName: 'file',
-                        maxFilesize: 10,
-                        acceptedFiles: '.csv',
+                        maxFilesize: 20,
+                        acceptedFiles: '.csv,.zip',
                         init: function () {
                             let csvList = document.getElementById('csv-file-list');
                             let csvAlerts = document.getElementById('csv-alerts');
@@ -532,7 +533,7 @@
                             this.on('addedfile', function (file) {
                                 csvAlerts.innerHTML = '';
                                 csvAlerts.style.display = 'none';
-                                if (file.name.split('.').pop().toLowerCase() !== 'csv') {
+                                if (['csv', 'zip'].indexOf(file.name.split('.').pop().toLowerCase()) === -1) {
                                     this.removeFile(file);
                                     showCsvError('Invalid file extension: ' + file.name, []);
                                 }
@@ -542,52 +543,65 @@
                                 let dz = this;
                                 show_upload_dataset();
 
-                                let listItem = document.createElement('li');
-                                let name = document.createElement('h4');
-                                name.textContent = response.filename;
-                                listItem.appendChild(name);
+                                // A CSV answers with one file name; a ZIP, with the names of all its CSV files.
+                                let names = response.filenames || [response.filename];
+                                let remaining = names.length;
 
-                                let hidden = document.createElement('input');
-                                hidden.type = 'hidden';
-                                hidden.name = 'results_files-' + generateIncrementalId() + '-filename';
-                                hidden.value = response.filename;
-                                listItem.appendChild(hidden);
+                                if (response.skipped && response.skipped.length > 0) {
+                                    showCsvError('Skipped (not CSV): ' + file.name, response.skipped);
+                                }
 
-                                let removeButton = document.createElement('button');
-                                removeButton.type = 'button';
-                                removeButton.textContent = 'Delete file';
-                                removeButton.classList.add('btn', 'btn-outline-danger', 'btn-sm');
-                                removeButton.addEventListener('click', function () {
-                                    csvList.removeChild(listItem);
-                                    dz.removeFile(file);
+                                names.forEach(function (storedName) {
+                                    let listItem = document.createElement('li');
+                                    let name = document.createElement('h4');
+                                    name.textContent = storedName;
+                                    listItem.appendChild(name);
 
-                                    let xhr = new XMLHttpRequest();
-                                    xhr.open('POST', '/dataset/file/delete', true);
-                                    xhr.setRequestHeader('Content-Type', 'application/json');
-                                    xhr.onload = function () {
-                                        if (csvList.children.length === 0) {
-                                            document.getElementById('upload_dataset').style.display = 'none';
-                                            clean_upload_errors();
+                                    let hidden = document.createElement('input');
+                                    hidden.type = 'hidden';
+                                    hidden.name = 'results_files-' + generateIncrementalId() + '-filename';
+                                    hidden.value = storedName;
+                                    listItem.appendChild(hidden);
+
+                                    let removeButton = document.createElement('button');
+                                    removeButton.type = 'button';
+                                    removeButton.textContent = 'Delete file';
+                                    removeButton.classList.add('btn', 'btn-outline-danger', 'btn-sm');
+                                    removeButton.addEventListener('click', function () {
+                                        csvList.removeChild(listItem);
+                                        remaining -= 1;
+                                        if (remaining === 0) {
+                                            dz.removeFile(file);
                                         }
-                                    };
-                                    xhr.send(JSON.stringify({file: response.filename}));
+
+                                        let xhr = new XMLHttpRequest();
+                                        xhr.open('POST', '/dataset/file/delete', true);
+                                        xhr.setRequestHeader('Content-Type', 'application/json');
+                                        xhr.onload = function () {
+                                            if (csvList.children.length === 0) {
+                                                document.getElementById('upload_dataset').style.display = 'none';
+                                                clean_upload_errors();
+                                            }
+                                        };
+                                        xhr.send(JSON.stringify({file: storedName}));
+                                    });
+                                    listItem.appendChild(removeButton);
+                                    csvList.appendChild(listItem);
                                 });
-                                listItem.appendChild(removeButton);
-                                csvList.appendChild(listItem);
                             });
 
                             this.on('error', function (file, response) {
                                 let details = [];
                                 if (response && Array.isArray(response.errors)) {
                                     response.errors.forEach(function (e) {
-                                        details.push('Row ' + e.row + (e.column ? ', column ' + e.column : '') + ': ' + e.message);
+                                        details.push((e.file ? e.file + ', ' : '') + 'row ' + e.row + (e.column ? ', column ' + e.column : '') + ': ' + e.message);
                                     });
                                 } else if (response && response.message) {
                                     details.push(response.message);
                                 } else if (typeof response === 'string') {
                                     details.push(response);
                                 }
-                                showCsvError('CSV not valid: ' + file.name, details);
+                                showCsvError('Not valid: ' + file.name, details);
                                 this.removeFile(file);
                             });
                         }
