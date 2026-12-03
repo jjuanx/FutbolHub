@@ -1,7 +1,11 @@
 import logging
+import os
 
-from flask import render_template
+from flask import jsonify, render_template
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
+from app import db
 from app.features.dataset.services import DataSetService
 from app.features.featuremodel.services import FeatureModelService
 from app.features.public import public_bp
@@ -10,6 +14,17 @@ logger = logging.getLogger(__name__)
 
 dataset_service = DataSetService()
 feature_model_service = FeatureModelService()
+
+
+@public_bp.route("/health")
+def health():
+    """Report readiness and the actual Render revision without exposing SQL details."""
+    try:
+        db.session.execute(text("SELECT 1"))
+    except SQLAlchemyError:
+        db.session.rollback()
+        return jsonify(status="unavailable"), 503
+    return jsonify(status="ok", commit=os.environ.get("RENDER_GIT_COMMIT"))
 
 
 @public_bp.route("/")
