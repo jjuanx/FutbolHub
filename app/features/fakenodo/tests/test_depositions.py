@@ -190,3 +190,49 @@ def test_real_zenodo_client_can_create_upload_publish_and_read_doi(test_client, 
     assert service.upload_file(dataset, deposition["id"], model, user=SimpleNamespace(id=1))["filesize"] == 9
     published = service.publish_deposition(deposition["id"])
     assert service.get_doi(deposition["id"]) == published["doi"]
+
+
+def test_real_zenodo_client_corrects_the_metadata_of_a_published_deposition_keeping_the_doi(
+    test_client, tmp_path, monkeypatch
+):
+    from app.features.zenodo import services as zenodo
+
+    monkeypatch.setenv("ZENODO_API_URL", "http://localhost" + BASE)
+    monkeypatch.delenv("ZENODO_ACCESS_TOKEN", raising=False)
+    monkeypatch.setattr(zenodo, "uploads_folder_name", lambda: str(tmp_path))
+
+    def transport(method):
+        def call(url, **kwargs):
+            data = kwargs.get("data", {}).copy()
+            for key, file in kwargs.get("files", {}).items():
+                data[key] = (BytesIO(file.read()), "results.csv")
+            options = {"json": kwargs["json"]} if "json" in kwargs else {"data": data}
+            response = test_client.open(urlsplit(url).path, method=method, **options)
+            return SimpleNamespace(status_code=response.status_code, json=response.get_json, content=response.data)
+
+        return call
+
+    for method in ["get", "post", "put", "delete"]:
+        monkeypatch.setattr(zenodo.requests, method, transport(method.upper()))
+
+    def dataset_with(title):
+        metadata = SimpleNamespace(
+            title=title, description="Results", publication_type=SimpleNamespace(value="none"), authors=[], tags=""
+        )
+        return SimpleNamespace(id=1, ds_meta_data=metadata)
+
+    service = zenodo.ZenodoService()
+    deposition = service.create_new_deposition(dataset_with("LaLiga"))
+    folder = tmp_path / "user_1" / "dataset_1"
+    folder.mkdir(parents=True)
+    (folder / "results.csv").write_bytes(b"test data")
+    model = SimpleNamespace(fm_meta_data=SimpleNamespace(uvl_filename="results.csv"))
+    service.upload_file(dataset_with("LaLiga"), deposition["id"], model, user=SimpleNamespace(id=1))
+    published = service.publish_deposition(deposition["id"])
+
+    service.update_deposition_metadata(deposition["id"], dataset_with("LaLiga 2024-25"))
+
+    current = service.get_deposition(deposition["id"])
+    assert current["metadata"]["title"] == "LaLiga 2024-25"
+    assert current["doi"] == published["doi"]
+    assert current["submitted"] is True

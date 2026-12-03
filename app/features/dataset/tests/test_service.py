@@ -41,12 +41,13 @@ def _make_user(email):
     return UserRepository().create(email=email, password="secret")
 
 
-def _make_dataset(user, title="Sample dataset", doi=None):
+def _make_dataset(user, title="Sample dataset", doi=None, deposition_id=None):
     meta = DSMetaDataRepository().create(
         title=title,
         description=f"Description for {title}",
         publication_type=PublicationType.DATA_MANAGEMENT_PLAN,
         dataset_doi=doi,
+        deposition_id=deposition_id,
         tags="tag1,tag2",
     )
     return DataSetRepository().create(
@@ -539,6 +540,85 @@ def test_update_metadata_does_not_leak_database_errors(test_app, clean_database)
         assert result["message"] == "The metadata could not be saved"
         assert "secret" not in result["message"]
         assert DSMetaData.query.one().title == "Draft"
+
+
+UPDATE_DEPOSITION = "app.features.zenodo.services.ZenodoService.update_deposition_metadata"
+
+
+def test_update_metadata_of_a_published_dataset_updates_the_deposition_and_bumps_the_minor_version(
+    test_app, clean_database
+):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Published", doi="10.1234/published", deposition_id=7)
+
+        with patch(UPDATE_DEPOSITION) as update_deposition:
+            result = DataSetService().update_metadata(dataset, {"title": "Renamed"}, owner)
+
+        assert (result["status"], result["code"]) == ("ok", 200)
+        update_deposition.assert_called_once_with(7, dataset)
+        stored = DSMetaData.query.one()
+        assert stored.title == "Renamed"
+        assert stored.dataset_doi == "10.1234/published"
+        assert (stored.version_major, stored.version_minor) == (1, 1)
+        assert dataset.get_version() == "v1.1"
+
+
+def test_each_edit_of_a_published_dataset_moves_to_the_next_minor_version(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Published", doi="10.1234/published", deposition_id=7)
+        service = DataSetService()
+
+        with patch(UPDATE_DEPOSITION):
+            service.update_metadata(dataset, {"title": "Second title"}, owner)
+            service.update_metadata(dataset, {"title": "Third title"}, owner)
+
+        assert dataset.get_version() == "v1.2"
+        assert DSMetaData.query.one().dataset_doi == "10.1234/published"
+
+
+def test_update_metadata_without_changes_does_not_touch_the_deposition_or_the_version(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Same", doi="10.1234/same", deposition_id=7)
+
+        with patch(UPDATE_DEPOSITION) as update_deposition:
+            result = DataSetService().update_metadata(dataset, {"title": "Same"}, owner)
+
+        assert result["changes"] == {}
+        update_deposition.assert_not_called()
+        assert dataset.get_version() == "v1.0"
+
+
+def test_update_metadata_of_a_dataset_without_deposition_keeps_the_version(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Not synchronized")
+
+        with patch(UPDATE_DEPOSITION) as update_deposition:
+            result = DataSetService().update_metadata(dataset, {"title": "Renamed"}, owner)
+
+        assert (result["status"], result["code"]) == ("ok", 200)
+        update_deposition.assert_not_called()
+        assert DSMetaData.query.one().title == "Renamed"
+        assert dataset.get_version() == "v1.0"
+
+
+def test_update_metadata_changes_nothing_when_the_deposition_cannot_be_updated(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Published", doi="10.1234/published", deposition_id=7)
+
+        with patch(UPDATE_DEPOSITION, side_effect=Exception("connection refused to zenodo.example")):
+            result = DataSetService().update_metadata(dataset, {"title": "Renamed"}, owner)
+
+        assert (result["status"], result["code"]) == ("error", 502)
+        assert result["message"] == "The deposition could not be updated; nothing was changed"
+        assert "zenodo.example" not in result["message"]
+        stored = DSMetaData.query.one()
+        assert stored.title == "Published"
+        assert (stored.version_major, stored.version_minor) == (1, 0)
 
 
 def test_update_metadata_rejects_anyone_but_the_owner(test_app, clean_database):

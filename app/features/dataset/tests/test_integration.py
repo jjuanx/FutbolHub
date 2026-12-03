@@ -7,6 +7,7 @@ file endpoints) as well as the ``/api/v1/datasets`` REST resource.
 import io
 import zipfile
 from datetime import datetime, timezone
+from unittest.mock import patch
 
 import pytest
 
@@ -353,6 +354,22 @@ def test_edit_accepts_120_characters_and_rejects_121_in_title_doi_and_tags(test_
             assert response.status_code == 400
             assert meta.title == "Untouched"
             assert getattr(meta, field) != value
+
+
+def test_editing_a_published_dataset_keeps_the_doi_and_shows_the_next_minor_version(test_client):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Before", doi="10.1234/before").id
+    assert "v1.0" in test_client.get("/doi/10.1234/before/").get_data(as_text=True)
+
+    with patch("app.features.zenodo.services.ZenodoService.update_deposition_metadata") as update_deposition:
+        response = test_client.post(f"/dataset/{dataset_id}/edit", data=EDIT_FORM)
+
+    assert response.status_code == 302
+    update_deposition.assert_called_once()
+    page = test_client.get("/doi/10.1234/before/").get_data(as_text=True)
+    assert "v1.1" in page
+    assert "Edited title" in page
 
 
 def test_saving_the_edit_confirms_it_on_the_list_of_datasets(test_client):
