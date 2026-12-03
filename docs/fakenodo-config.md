@@ -59,8 +59,8 @@ tarea. El versionado de Fakenodo viene de la #28 ya integrada.
 Las pruebas Selenium existentes se adaptan al proveedor configurado y al
 rótulo `Repository record`; su ejecución requiere el Grid completo.
 
-La rama se actualiza el 03/12/2026 con `trunk` en `3e43ba2`, incluidas #27,
-#28 y la subida CSV de #18. Quedan pendientes la revisión de Juan María y
+La rama se actualiza el 03/12/2026 con `trunk` en `f2455d3`, incluidas #27,
+#28, la subida CSV/ZIP y la restauración del control de revisión de #50. Quedan pendientes la revisión de Juan María y
 el CI en verde antes de integrar. No se integra automáticamente.
 
 Validación del 29/11/2026: 117 pruebas correctas entre Fakenodo, Zenodo y las

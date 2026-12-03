@@ -498,7 +498,13 @@ def validate_results_csv(
         season_start=season_start,
         season_end=season_end,
     )
-    return validator.validate(source)
+    try:
+        return validator.validate(source)
+    except csv.Error as exc:
+        # Un campo mayor que el límite del módulo csv (128 KB) o un byte nulo: el fichero no es un CSV de resultados.
+        result = CSVValidationResult(is_valid=True)
+        result.add_error(row=1, message=f"El fichero no se puede leer como CSV: {exc}.")
+        return result
 
 
 @dataclass

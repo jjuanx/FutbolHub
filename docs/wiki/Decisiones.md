@@ -11,6 +11,18 @@
   y la subida CSV de #18. Pendiente de revisión de Juan María e integración
   con CI verde. Véase la [guía de configuración](../fakenodo-config.md).
 
+### 02/12/2026 — Correcciones de la revisión de Render (#8)
+
+- Se retiran el host y puerto del documento público de evidencias.
+- Manuel confirma el despliegue Live de `main` en `9ba167f`, Auto-Deploy Off
+  y Health Check Path `/` guardados y que su compañero guardó el secreto del
+  deploy hook para #9. No se publica su valor.
+- `SELECT VERSION()` autenticado informa 11.6.2, distinto del acuerdo de
+  #51. El seguimiento TLS y esa diferencia se registran en
+  [#52](https://github.com/jjuanx/FutbolHub/issues/52), sin cambiar producción.
+- Corrección de la revisión de Alejandro del 01/12/2026; pendiente de CI e
+  integración. Detalles en la [evidencia de Render](../evidencias/render-2026-11-30.md).
+
 ### 29/11/2026 — Propuesta de versionado de Fakenodo (#28)
 
 - **Propuesta de Manuel:** separar edición pendiente de metadatos y nuevas

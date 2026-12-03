@@ -500,3 +500,19 @@ class TestPhysicalCSVExamples:
         result = validate_results_csv(filepath, season="2024-25")
         assert result.is_valid is False
         assert any("anterior" in e.lower() or "posterior" in e.lower() for e in result.errors)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 9. FICHEROS QUE EL MÓDULO csv NO PUEDE LEER (#30)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+def test_un_campo_mayor_que_el_limite_del_modulo_csv_es_un_error_y_no_una_excepcion():
+    header = ",".join(EXPECTED_COLUMNS)
+    contenido = f"{header}\n1,2024-08-15,Athletic," + "x" * (200 * 1024) + ",1,1\n"
+
+    resultado = validate_results_csv(contenido.encode("utf-8"))
+
+    assert not resultado.is_valid
+    assert resultado.detailed_errors[0].row == 1
+    assert "no se puede leer como CSV" in resultado.detailed_errors[0].message
