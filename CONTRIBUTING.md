@@ -8,6 +8,13 @@ fundacional ([docs/](docs/)).
 
 **Índice**
 
+**Protección de ramas (#56):** tras integrar #53/#54, se exigirán los cuatro
+checks en el SHA que se publique en `trunk` y `main`, también al administrador,
+sin force-push ni borrado. La revisión sigue en la issue. El procedimiento
+para probar un merge antes de publicarlo y la configuración que debe aplicar
+Juan están en [Protección de ramas](docs/proteger-ramas.md). La regla real en
+GitHub requiere configuración de administrador; este texto no la activa.
+
 1. [Checklist de revisión de código](#1-checklist-de-revisión-de-código)
 2. [Guía de diseño de pruebas](#2-guía-de-diseño-de-pruebas)
 3. [Tipos de pruebas](#3-tipos-de-pruebas-cuándo-usar-cada-una)

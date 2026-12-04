@@ -1,5 +1,17 @@
 # Decisiones del Equipo — FutbolHub
 
+### 04/12/2026 — Propuesta de CI obligatorio y protección de ramas (#56)
+
+- El CD exigirá Commits, Lint, Pytest y Selenium para el mismo SHA de main;
+  si Selenium falta o no está verde, no se envía el hook.
+- Configuración propuesta para trunk/main: cuatro checks de GitHub Actions,
+  también para administradores, sin force-push ni borrado; revisión en issues
+  y merges de EGCFlow conservados. Se prueba el SHA de merge antes de publicarlo.
+- **Estado:** código y JSON preparados, 52 tests de scripts correctos.
+  Pendientes #53/#54, revisión de Juan y aplicación/ensayo remoto por él como
+  administrador. La cuenta actual no tiene ese permiso. Véase la
+  [política y procedimiento](../proteger-ramas.md).
+
 ### 29/11/2026 — Conexión configurable del hub con Fakenodo (#29)
 
 - **Propuesta de Manuel:** resolver cliente y enlaces de registro desde
