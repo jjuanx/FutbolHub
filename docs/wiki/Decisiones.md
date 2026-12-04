@@ -1,5 +1,15 @@
 # Decisiones del Equipo — FutbolHub
 
+### 04/12/2026 — Propuesta de sección de tendencias en portada (#46)
+
+- Se utiliza el servicio de #45 para mostrar los cinco datasets con más
+  descargas únicas en 7/30 días, con título, autor y ambas métricas del periodo.
+- Selector GET, enlaces relativos, texto escapado y mensaje sin descargas.
+  Las pruebas anteriores se limitan a la sección que verifican.
+- **Estado:** preparada sobre #45, pendiente de que Juan revise e integre
+  esa dependencia. Validada con 18 pruebas HTTP y 1 e2e en Chrome local.
+  Véase la [guía de la portada](../portada-tendencias.md).
+
 ### 04/12/2026 — Propuesta de ranking de datasets en tendencia (#45)
 
 - **Propuesta de Manuel:** ordenar datasets publicados de ambos tipos por
