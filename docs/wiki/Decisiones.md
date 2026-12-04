@@ -1,5 +1,18 @@
 # Decisiones del Equipo — FutbolHub
 
+### 04/12/2026 — Propuesta de ranking de datasets en tendencia (#45)
+
+- **Propuesta de Manuel:** ordenar datasets publicados de ambos tipos por
+  descargas o visitas registradas en ventanas móviles de 7/30 días UTC,
+  límites inclusivos y desempate por id ascendente. Se mantiene la semántica
+  de registros únicos usada por #43/#44, con ambas métricas en cada resultado.
+- Las métricas se agregan en SQL por separado antes de unirlas. Metadatos y
+  autores se precargan para la portada de #46. Se usan módulos separados para
+  facilitar la integración de #43 y #44.
+- **Validación:** 30 pruebas locales y 100 % de cobertura del código nuevo.
+  Pendiente de CI completo y revisión de Juan antes de integrar. Véase la
+  [interfaz y criterios del ranking](../ranking-tendencias.md).
+
 ### 03/12/2026 — Propuesta de despliegue continuo (#9)
 
 - `workflow_run` escucha los tres CI de `main`; se exige su éxito para el
