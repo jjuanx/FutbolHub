@@ -1,8 +1,8 @@
 <div style="text-align: center;">
-  <img src="https://www.uvlhub.io/static/img/logos/logo-light.svg" alt="Logo">
+  <img src="app/static/img/logos/logo-light.svg" alt="FutbolHub">
 </div>
 
-# FutbolHub (uvlhub.io)
+# FutbolHub
 
 [![Commits](https://github.com/jjuanx/FutbolHub/actions/workflows/CI_commits.yml/badge.svg)](https://github.com/jjuanx/FutbolHub/actions/workflows/CI_commits.yml)
 [![Lint](https://github.com/jjuanx/FutbolHub/actions/workflows/CI_lint.yml/badge.svg)](https://github.com/jjuanx/FutbolHub/actions/workflows/CI_lint.yml)
@@ -18,7 +18,7 @@ Repositorio de datasets de resultados de partidos de fútbol en formato CSV inte
   - [Decisiones del equipo](docs/wiki/Decisiones.md)
   - [Registro de incumplimientos](docs/wiki/Incumplimientos.md)
 - **Guía de contribución y criterios de calidad:** [CONTRIBUTING.md](CONTRIBUTING.md)
-- **Documentación oficial de la base UVLHub:** [docs.uvlhub.io](https://docs.uvlhub.io/)
+- **Proyecto base (UVLHub, DiversoLab):** [docs.uvlhub.io](https://docs.uvlhub.io/)
 
 ## Despliegue en Render
 

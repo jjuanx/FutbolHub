@@ -235,6 +235,138 @@ def test_api_returns_a_single_dataset_or_404(test_client):
 
 
 # --------------------------------------------------------------------------
+# Edit metadata (#37)
+# --------------------------------------------------------------------------
+
+EDIT_FORM = {
+    "title": "Edited title",
+    "desc": "Edited description",
+    "publication_type": "thesis",
+    "publication_doi": "",
+    "tags": "edited",
+}
+
+
+def test_edit_page_redirects_anonymous_visitors_to_login(test_client):
+    response = test_client.get("/dataset/1/edit", follow_redirects=False)
+
+    assert response.status_code == 302
+    assert "/login" in response.headers["Location"]
+
+
+def test_edit_page_shows_the_current_metadata_to_the_owner(test_client):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Editable dataset", doi="10.1234/editable").id
+
+    response = test_client.get(f"/dataset/{dataset_id}/edit")
+    body = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert "Editable dataset" in body
+    assert "Description for Editable dataset" in body
+
+
+def test_edit_page_404s_for_an_unknown_dataset(test_client):
+    _signup(test_client)
+
+    assert test_client.get("/dataset/9999/edit").status_code == 404
+
+
+def test_owner_can_edit_the_metadata_and_keeps_the_doi(test_client):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Before", doi="10.1234/before").id
+
+    response = test_client.post(f"/dataset/{dataset_id}/edit", data=EDIT_FORM, follow_redirects=False)
+
+    assert response.status_code == 302
+    assert "/dataset/list" in response.headers["Location"]
+    with test_client.application.app_context():
+        meta = DSMetaDataRepository().get_by_id(DataSetRepository().get_by_id(dataset_id).ds_meta_data_id)
+        assert (meta.title, meta.description, meta.tags) == ("Edited title", "Edited description", "edited")
+        assert meta.publication_type == PublicationType.THESIS
+        assert meta.dataset_doi == "10.1234/before"
+
+
+def test_edit_rejects_a_form_that_fails_validation_and_changes_nothing(test_client):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Untouched").id
+
+    response = test_client.post(f"/dataset/{dataset_id}/edit", data={**EDIT_FORM, "title": ""})
+
+    assert response.status_code == 400
+    with test_client.application.app_context():
+        meta = DSMetaDataRepository().get_by_id(DataSetRepository().get_by_id(dataset_id).ds_meta_data_id)
+        assert meta.title == "Untouched"
+
+
+def test_a_user_cannot_edit_the_dataset_of_somebody_else(test_client):
+    _signup(test_client)
+    with test_client.application.app_context():
+        other = UserRepository().create(email="other@example.com", password="secret")
+        dataset_id = _make_dataset(other.id, title="Not yours").id
+
+    assert test_client.get(f"/dataset/{dataset_id}/edit").status_code == 403
+    assert test_client.post(f"/dataset/{dataset_id}/edit", data=EDIT_FORM).status_code == 403
+    with test_client.application.app_context():
+        meta = DSMetaDataRepository().get_by_id(DataSetRepository().get_by_id(dataset_id).ds_meta_data_id)
+        assert meta.title == "Not yours"
+
+
+def test_the_dataset_page_offers_the_edit_link_only_to_the_owner(test_client):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Linked", doi="10.1234/linked").id
+
+    assert f"/dataset/{dataset_id}/edit" in test_client.get("/doi/10.1234/linked/").get_data(as_text=True)
+
+    test_client.get("/logout")
+    assert f"/dataset/{dataset_id}/edit" not in test_client.get("/doi/10.1234/linked/").get_data(as_text=True)
+
+
+@pytest.mark.parametrize(
+    "field, value, accepted",
+    [
+        ("title", "t" * 120, True),
+        ("title", "t" * 121, False),
+        ("publication_doi", "https://doi.org/" + "a" * 104, True),
+        ("publication_doi", "https://doi.org/" + "a" * 105, False),
+        ("tags", "g" * 120, True),
+        ("tags", "g" * 121, False),
+    ],
+)
+def test_edit_accepts_120_characters_and_rejects_121_in_title_doi_and_tags(test_client, field, value, accepted):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Untouched").id
+
+    response = test_client.post(f"/dataset/{dataset_id}/edit", data={**EDIT_FORM, field: value})
+
+    with test_client.application.app_context():
+        meta = DSMetaDataRepository().get_by_id(DataSetRepository().get_by_id(dataset_id).ds_meta_data_id)
+        if accepted:
+            assert response.status_code == 302
+            assert getattr(meta, field) == value
+        else:
+            assert response.status_code == 400
+            assert meta.title == "Untouched"
+            assert getattr(meta, field) != value
+
+
+def test_saving_the_edit_confirms_it_on_the_list_of_datasets(test_client):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Before").id
+
+    response = test_client.post(f"/dataset/{dataset_id}/edit", data=EDIT_FORM, follow_redirects=True)
+
+    assert response.status_code == 200
+    assert "Dataset metadata updated." in response.get_data(as_text=True)
+
+
+# --------------------------------------------------------------------------
 # Football upload (#18)
 # --------------------------------------------------------------------------
 
