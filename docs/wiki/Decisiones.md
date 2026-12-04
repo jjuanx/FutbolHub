@@ -1,5 +1,17 @@
 # Decisiones del Equipo — FutbolHub
 
+### 04/12/2026 — Propuesta de retirada completa del CD heredado (#58)
+
+- Se retiran la feature de despliegue, su imagen/Compose, scripts exclusivos
+  y token. Los Compose alternativos pasan a construcción local manual sin
+  Watchtower; Render continúa siendo la plataforma de producción del equipo.
+- Se mantiene intacta la migración histórica `001` y su tabla residual inerte,
+  sin modelo ni endpoint. Se conservan el SDK/socket Docker para Rosemary y
+  los registros históricos de #7, identificados como tales.
+- **Estado:** propuesta en `58-limpiar-cd-heredado`, pendiente de validación
+  completa y revisión de Alejandro antes de integrar. Véase la
+  [decisión detallada](../decisiones/2026-12-04-retirada-cd-heredado.md).
+
 ### 03/12/2026 — Propuesta de despliegue continuo (#9)
 
 - `workflow_run` escucha los tres CI de `main`; se exige su éxito para el
