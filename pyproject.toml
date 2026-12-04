@@ -15,10 +15,12 @@ features = [
     "hubfile",
     "profile",
     "public",
+    "resultsfile",
     "team",
     "zenodo",
 ]
 features_dev = [
+    "fakenodo",
     "webhook",
 ]
 # Render handles production deployments; the legacy deployment webhook is

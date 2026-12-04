@@ -1,15 +1,34 @@
 import hashlib
 import logging
 import os
+import posixpath
 import shutil
+import stat
 import uuid
+import zipfile
+import zlib
+from datetime import datetime
+from io import BytesIO
 from typing import Optional
 
-from flask import request
+from flask import abort, request
 from splent_framework.services.BaseService import BaseService
+from sqlalchemy.exc import IntegrityError
 
 from app.features.auth.services import AuthenticationService
-from app.features.dataset.models import DataSet, DSMetaData, DSViewRecord
+from app.features.dataset.csv_validator import validate_results_csv, validate_results_files
+from app.features.dataset.models import (
+    Author,
+    BaseDataset,
+    DataSet,
+    DatasetType,
+    DSMetaData,
+    DSMetrics,
+    DSViewRecord,
+    FootballDataSet,
+    MetadataChange,
+    PublicationType,
+)
 from app.features.dataset.repositories import (
     AuthorRepository,
     DataSetRepository,
@@ -18,14 +37,78 @@ from app.features.dataset.repositories import (
     DSMetaDataRepository,
     DSViewRecordRepository,
 )
+from app.features.dataset.standings import StandingsService, TeamStats
 from app.features.featuremodel.repositories import FeatureModelRepository, FMMetaDataRepository
+from app.features.hubfile.models import Hubfile
 from app.features.hubfile.repositories import (
     HubfileDownloadRecordRepository,
     HubfileRepository,
     HubfileViewRecordRepository,
 )
+from app.features.resultsfile.models import ResultsFile
 
 logger = logging.getLogger(__name__)
+
+# What an owner can edit (#37). The football fields only apply to football datasets.
+EDITABLE_METADATA_FIELDS = ("title", "description", "publication_type", "publication_doi", "tags")
+EDITABLE_FOOTBALL_FIELDS = ("competition", "country", "data_source")
+
+
+def _plain(value):
+    """A value as it is stored in a change record: enums by name, empty text as None."""
+    if hasattr(value, "name") and hasattr(value, "value"):
+        return value.name
+    if isinstance(value, str):
+        value = value.strip()
+        return value or None
+    return value
+
+
+# Hubfile.name is a String(120) column.
+MAX_CSV_FILENAME_LENGTH = 120
+
+# Limits for the ZIP upload (#30). They bound what the server reads and decompresses, whatever the
+# archive declares about itself: a ZIP bomb is a small file that expands into gigabytes.
+MAX_ZIP_SIZE = 20 * 1024 * 1024  # the uploaded archive
+MAX_ZIP_ENTRIES = 100  # entries of any kind, directories included
+MAX_ZIP_CSV_SIZE = 10 * 1024 * 1024  # one decompressed CSV (the same limit as a direct upload)
+MAX_ZIP_UNCOMPRESSED_SIZE = 50 * 1024 * 1024  # all the CSV files together, decompressed
+
+
+class ZenodoUpdateError(Exception):
+    """The deposition of a published dataset could not be updated (#38)."""
+
+
+class ZipUploadError(Exception):
+    """The ZIP cannot be accepted. ``errors`` carries the details of the invalid CSV files, when that is the cause."""
+
+    def __init__(self, message: str, errors: list | None = None):
+        super().__init__(message)
+        self.message = message
+        self.errors = errors
+
+
+def _is_unsafe_zip_path(name: str) -> bool:
+    """Zip slip: an entry name that would leave the destination folder when extracted.
+
+    Absolute paths, drive letters, backslashes (Windows separators), NUL bytes and any ``..`` component.
+    """
+    if not name or "\\" in name or "\x00" in name or name.startswith("/"):
+        return True
+    if len(name) > 1 and name[1] == ":":
+        return True
+    return ".." in name.split("/")
+
+
+def _free_name(folder: str, filename: str, taken: set | None = None) -> str:
+    """``filename``, or ``"name (n).csv"`` while the folder (or ``taken``) already has that name."""
+    taken = taken or set()
+    base, ext = os.path.splitext(filename)
+    candidate, i = filename, 0
+    while candidate in taken or os.path.exists(os.path.join(folder, candidate)):
+        i += 1
+        candidate = f"{base} ({i}){ext}"
+    return candidate
 
 
 def calculate_checksum_and_size(file_path):
@@ -61,6 +144,13 @@ class DataSetService(BaseService):
         for feature_model in dataset.feature_models:
             uvl_filename = feature_model.fm_meta_data.uvl_filename
             shutil.move(os.path.join(source_dir, uvl_filename), dest_dir)
+
+    def get_or_404(self, id):
+        """A dataset of any type by id, or a 404. The model of this service only sees UVL datasets."""
+        dataset = BaseDataset.query.get(id)
+        if dataset is None:
+            abort(404)
+        return dataset
 
     def get_synchronized(self, current_user_id: int) -> DataSet:
         return self.repository.get_synchronized(current_user_id)
@@ -133,6 +223,97 @@ class DataSetService(BaseService):
     def update_dsmetadata(self, id, **kwargs):
         return self.dsmetadata_repository.update(id, **kwargs)
 
+    def get_any_dataset(self, dataset_id: int) -> Optional[BaseDataset]:
+        """A dataset of any type by id. ``self.repository`` only sees UVL datasets."""
+        return self.repository.session.get(BaseDataset, dataset_id)
+
+    def update_metadata(self, dataset: BaseDataset, new_values: dict, current_user) -> dict:
+        """Apply the metadata an owner edited and return what changed (#37).
+
+        Only the owner can edit. ``new_values`` maps the editable fields to their new value; fields
+        that are not in it, and football fields on a non-football dataset, are left alone. The result
+        has ``changes``: ``{field: {"old": ..., "new": ...}}``, empty when nothing changed, so that a
+        later feature (minor version, change log) can use it. The DOI, authors and files do not change.
+        """
+        if dataset.user_id != current_user.id:
+            return {"status": "error", "code": 403, "message": "Only the owner can edit this dataset"}
+
+        football = dataset.dataset_type == DatasetType.FOOTBALL.value
+        targets = [(dataset.ds_meta_data, name) for name in EDITABLE_METADATA_FIELDS]
+        if football:
+            targets += [(dataset, name) for name in EDITABLE_FOOTBALL_FIELDS]
+
+        changes = {}
+        try:
+            for owner, name in targets:
+                if name not in new_values:
+                    continue
+                old, new = _plain(getattr(owner, name)), _plain(new_values[name])
+                if old == new:
+                    continue
+                setattr(owner, name, new_values[name] if hasattr(new_values[name], "value") else new)
+                changes[name] = {"old": old, "new": new}
+            if changes and self._is_published(dataset):
+                self._update_deposition(dataset)
+            if changes:
+                self._record_changes(dataset, current_user, changes)
+                self.repository.session.commit()
+        except ZenodoUpdateError:
+            self.repository.session.rollback()
+            message = "The deposition could not be updated; nothing was changed"
+            return {"status": "error", "code": 502, "message": message}
+        except ValueError as exc:
+            self.repository.session.rollback()
+            return {"status": "error", "code": 400, "message": str(exc)}
+        except Exception as exc:
+            self.repository.session.rollback()
+            logger.exception("Exception while editing the metadata of dataset %s: %s", dataset.id, exc)
+            return {"status": "error", "code": 500, "message": "The metadata could not be saved"}
+
+        return {"status": "ok", "code": 200, "message": "Metadata updated", "changes": changes}
+
+    def _record_changes(self, dataset: BaseDataset, current_user, changes: dict) -> None:
+        """Add the change log of one edit (#39): who, when, and each field with its old and new value.
+
+        The records join the session of the edit, so they are saved with it or not at all.
+        """
+        changed_at = datetime.utcnow()
+        for name, change in changes.items():
+            self.repository.session.add(
+                MetadataChange(
+                    data_set_id=dataset.id,
+                    user_id=current_user.id,
+                    changed_at=changed_at,
+                    field=name,
+                    old_value=None if change["old"] is None else str(change["old"]),
+                    new_value=None if change["new"] is None else str(change["new"]),
+                )
+            )
+
+    @staticmethod
+    def _is_published(dataset: BaseDataset) -> bool:
+        """A dataset has a version to bump once it has a deposition with a DOI (Zenodo or Fakenodo)."""
+        meta = dataset.ds_meta_data
+        return bool(meta.deposition_id and meta.dataset_doi)
+
+    @staticmethod
+    def _update_deposition(dataset: BaseDataset) -> None:
+        """Send the edited metadata to the deposition and move to the next minor version (#38).
+
+        The DOI does not change. If the deposition cannot be updated nothing is kept, so the hub
+        never shows a version that the deposition does not have.
+        """
+        from app.features.zenodo.services import ZenodoService
+
+        try:
+            ZenodoService().update_deposition_metadata(dataset.ds_meta_data.deposition_id, dataset)
+        except Exception as exc:
+            # Only the type of the error: a transport error can carry the request URL, and the client
+            # sends the access token as a URL parameter, so neither its text nor its traceback is logged.
+            logger.error("The deposition of dataset %s could not be updated (%s)", dataset.id, type(exc).__name__)
+            raise ZenodoUpdateError() from None
+        dataset.ds_meta_data.bump_minor_version()
+
     def save_temp_uvl(self, file, current_user) -> dict:
         """Persist an uploaded UVL file under the current user's temp folder.
 
@@ -166,6 +347,267 @@ class DataSetService(BaseService):
             "message": "UVL uploaded and validated successfully",
             "filename": filename,
         }
+
+    def save_temp_csv(self, file, current_user) -> dict:
+        """Validate an uploaded results CSV and keep it under the current user's temp folder (#18).
+
+        The file is validated on its own, without a season, because the season is only known when the
+        metadata form is sent; the dates and the files as a whole are checked again in
+        ``upload_football_dataset``. An invalid file is not kept: the result carries ``errors``, one
+        entry per problem with its row (and column when it applies), for the Dropzone to show.
+        """
+        filename = os.path.basename(file.filename or "") if file else ""
+        if not filename.lower().endswith(".csv"):
+            return {"status": "error", "code": 400, "message": "No valid file"}
+        if len(filename) > MAX_CSV_FILENAME_LENGTH:
+            return {
+                "status": "error",
+                "code": 400,
+                "message": f"The file name is too long: at most {MAX_CSV_FILENAME_LENGTH} characters",
+            }
+
+        content = file.read()
+        validation = validate_results_csv(content)
+        if not validation.is_valid:
+            return {
+                "status": "error",
+                "code": 400,
+                "message": "The CSV file is not valid",
+                "errors": [
+                    {"row": error.row, "column": error.column, "message": error.message}
+                    for error in validation.detailed_errors
+                ],
+            }
+
+        temp_folder = current_user.temp_folder()
+        os.makedirs(temp_folder, exist_ok=True)
+
+        candidate = _free_name(temp_folder, filename)
+        if len(candidate) > MAX_CSV_FILENAME_LENGTH:
+            return {
+                "status": "error",
+                "code": 400,
+                "message": f"The file name is too long: at most {MAX_CSV_FILENAME_LENGTH} characters",
+            }
+
+        try:
+            with open(os.path.join(temp_folder, candidate), "wb") as target:
+                target.write(content)
+        except OSError as exc:
+            logger.exception("Exception while saving the temporary CSV file: %s", exc)
+            return {"status": "error", "code": 500, "message": "The file could not be saved"}
+
+        return {
+            "status": "ok",
+            "code": 200,
+            "message": "CSV uploaded and validated successfully",
+            "filename": candidate,
+        }
+
+    def save_temp_zip(self, file, current_user) -> dict:
+        """Unpack an uploaded ZIP of results CSV files into the user's temp folder (#30).
+
+        Only the CSV files are kept; any other entry is skipped and reported. The archive is rejected as a
+        whole, and nothing is saved, when it is not a ZIP, when an entry name tries to leave the folder (zip
+        slip), when it exceeds the limits (zip bomb) or when any CSV is not valid. Entries are never
+        extracted by their path: each CSV is read in memory, limited while it is read, and written under
+        its own base name.
+        """
+        content = file.read(MAX_ZIP_SIZE + 1) if file else b""
+        if len(content) > MAX_ZIP_SIZE:
+            return self._zip_error(f"The ZIP file is too large: at most {MAX_ZIP_SIZE // (1024 * 1024)} MB")
+        try:
+            csv_files, skipped = self._read_zip_csv_files(content)
+        except ZipUploadError as exc:
+            return self._zip_error(exc.message, exc.errors)
+
+        temp_folder = current_user.temp_folder()
+        names: list[str] = []
+        for base_name, _data in csv_files:
+            candidate = _free_name(temp_folder, base_name, set(names))
+            if len(candidate) > MAX_CSV_FILENAME_LENGTH:
+                return self._zip_error(
+                    f"The file name is too long: {base_name} (at most {MAX_CSV_FILENAME_LENGTH} characters)"
+                )
+            names.append(candidate)
+
+        os.makedirs(temp_folder, exist_ok=True)
+        written: list[str] = []
+        try:
+            for name, (_base, data) in zip(names, csv_files):
+                written.append(name)
+                with open(os.path.join(temp_folder, name), "wb") as target:
+                    target.write(data)
+        except OSError as exc:
+            logger.exception("Exception while saving the CSV files of a ZIP: %s", exc)
+            for name in written:
+                try:
+                    os.remove(os.path.join(temp_folder, name))
+                except OSError:
+                    pass
+            return {"status": "error", "code": 500, "message": "The files could not be saved"}
+
+        return {
+            "status": "ok",
+            "code": 200,
+            "message": f"{len(names)} CSV file(s) uploaded and validated successfully",
+            "filenames": names,
+            "skipped": skipped,
+        }
+
+    @staticmethod
+    def _zip_error(message: str, errors: list | None = None) -> dict:
+        result = {"status": "error", "code": 400, "message": message}
+        if errors:
+            result["errors"] = errors
+        return result
+
+    @staticmethod
+    def _read_zip_csv_files(content: bytes) -> tuple[list[tuple[str, bytes]], list[str]]:
+        """The ``(base name, bytes)`` of every valid CSV in the archive, and the names of the skipped entries."""
+        try:
+            archive = zipfile.ZipFile(BytesIO(content))
+        except zipfile.BadZipFile:
+            raise ZipUploadError("The file is not a valid ZIP archive")
+
+        with archive:
+            entries = archive.infolist()
+            if len(entries) > MAX_ZIP_ENTRIES:
+                raise ZipUploadError(f"The ZIP has too many files: at most {MAX_ZIP_ENTRIES}")
+            if any(entry.flag_bits & 0x1 for entry in entries):
+                raise ZipUploadError("Encrypted ZIP files are not supported")
+
+            csv_files: list[tuple[str, bytes]] = []
+            skipped: list[str] = []
+            errors: list[dict] = []
+            total = 0
+            for entry in entries:
+                if _is_unsafe_zip_path(entry.filename.rstrip("/")):
+                    raise ZipUploadError(f"The ZIP contains an unsafe path: {entry.filename!r}")
+                if entry.is_dir():
+                    continue
+                if stat.S_ISLNK(entry.external_attr >> 16):
+                    raise ZipUploadError(f"The ZIP contains a symbolic link: {entry.filename!r}")
+
+                base_name = posixpath.basename(entry.filename)
+                if entry.filename.split("/", 1)[0] == "__MACOSX" or base_name.startswith("."):
+                    continue  # metadata that Finder and other tools add, not part of the data
+                if not base_name.lower().endswith(".csv"):
+                    skipped.append(entry.filename)
+                    continue
+
+                # The size in the header is only what the archive claims: the limits apply to what is read.
+                if entry.file_size > MAX_ZIP_CSV_SIZE or total + entry.file_size > MAX_ZIP_UNCOMPRESSED_SIZE:
+                    raise ZipUploadError("The ZIP is too large once decompressed")
+                try:
+                    with archive.open(entry) as source:
+                        data = source.read(MAX_ZIP_CSV_SIZE + 1)
+                except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError):
+                    # Corrupt data, a wrong CRC or size in the header, or a compression that is not supported.
+                    raise ZipUploadError(f"The ZIP is corrupt or uses an unsupported format: {entry.filename!r}")
+                total += len(data)
+                if len(data) > MAX_ZIP_CSV_SIZE or total > MAX_ZIP_UNCOMPRESSED_SIZE:
+                    raise ZipUploadError("The ZIP is too large once decompressed")
+
+                validation = validate_results_csv(data)
+                if not validation.is_valid:
+                    errors.extend(
+                        {"file": entry.filename, "row": e.row, "column": e.column, "message": e.message}
+                        for e in validation.detailed_errors
+                    )
+                    continue
+                csv_files.append((base_name, data))
+
+            if errors:
+                raise ZipUploadError("The ZIP contains CSV files that are not valid", errors)
+            if not csv_files:
+                raise ZipUploadError("The ZIP does not contain any CSV file")
+            return csv_files, skipped
+
+    def upload_football_dataset(self, form, current_user) -> dict:
+        """Create a football dataset from the CSV files in the user's temp folder (#18).
+
+        The files are validated together with the season of the form. Every error carries its file and
+        row, so the user can fix it. The metrics (matches and teams) are computed from the files, and the
+        number of teams of the form must agree with them. Returns the same kind of result dict as
+        ``upload_dataset``. Nothing is sent to Zenodo yet: that is the synchronization of #24.
+        """
+        temp_folder = current_user.temp_folder()
+        filenames = [entry.filename.data for entry in form.results_files]
+        if any(
+            os.path.basename(name) != name or not os.path.isfile(os.path.join(temp_folder, name)) for name in filenames
+        ):
+            return {"status": "error", "code": 400, "message": "Some of the uploaded files no longer exist"}
+
+        validation = validate_results_files(
+            [(name, os.path.join(temp_folder, name)) for name in filenames], season=form.season.data
+        )
+        if not validation.is_valid:
+            return {
+                "status": "error",
+                "code": 400,
+                "message": "The CSV files are not valid",
+                "errors": [error.to_dict() for error in validation.errors],
+            }
+
+        teams = len(validation.teams)
+        if str(form.number_of_teams.data).strip() != str(teams):
+            return {
+                "status": "error",
+                "code": 400,
+                "message": f"You declared {form.number_of_teams.data} teams, but the files contain {teams}",
+            }
+
+        main_author = {
+            "name": f"{current_user.profile.surname}, {current_user.profile.name}",
+            "affiliation": current_user.profile.affiliation,
+            "orcid": current_user.profile.orcid,
+        }
+        try:
+            results_files = []
+            for name in filenames:
+                checksum, size = calculate_checksum_and_size(os.path.join(temp_folder, name))
+                results_files.append(
+                    ResultsFile(
+                        number_of_matches=len(validation.files[name].matches),
+                        files=[Hubfile(name=name, checksum=checksum, size=size)],
+                    )
+                )
+            dsmetadata = DSMetaData(
+                publication_type=PublicationType.OTHER,
+                ds_metrics=DSMetrics(number_of_matches=len(validation.matches), number_of_teams=teams),
+                authors=[Author(**data) for data in [main_author] + form.get_authors()],
+                **form.get_dsmetadata(),
+            )
+            dataset = FootballDataSet(
+                user_id=current_user.id,
+                ds_meta_data=dsmetadata,
+                competition=form.competition.data,
+                country=form.country.data,
+                season=form.season.data,
+                number_of_teams=teams,
+                data_source=form.data_source.data,
+                results_files=results_files,
+            )
+            self.repository.session.add(dataset)
+            self.repository.session.commit()
+        except ValueError as exc:
+            self.repository.session.rollback()
+            return {"status": "error", "code": 400, "message": str(exc)}
+        except Exception as exc:
+            self.repository.session.rollback()
+            logger.exception("Exception while creating the football dataset: %s", exc)
+            return {"status": "error", "code": 500, "message": "The dataset could not be created"}
+
+        dest_dir = os.path.join(
+            os.getenv("WORKING_DIR", ""), "uploads", f"user_{current_user.id}", f"dataset_{dataset.id}"
+        )
+        os.makedirs(dest_dir, exist_ok=True)
+        for name in filenames:
+            shutil.move(os.path.join(temp_folder, name), dest_dir)
+        shutil.rmtree(temp_folder, ignore_errors=True)
+
+        return {"status": "ok", "code": 200, "message": "Everything works!", "dataset_id": dataset.id}
 
     def delete_temp_file(self, filename: str, current_user) -> dict:
         """Remove a previously-uploaded UVL from the user's temp folder."""
@@ -207,13 +649,30 @@ class DataSetService(BaseService):
 
         if zenodo_data.get("conceptrecid"):
             deposition_id = zenodo_data.get("id")
-            self.update_dsmetadata(dataset.ds_meta_data_id, deposition_id=deposition_id)
+            try:
+                # Zenodo sends conceptrecid as a string; it groups every version of the dataset (#33).
+                self.update_dsmetadata(
+                    dataset.ds_meta_data_id,
+                    deposition_id=deposition_id,
+                    concept_rec_id=int(zenodo_data["conceptrecid"]),
+                )
+            except (ValueError, IntegrityError) as exc:
+                # Not a number, or already stored (Fakenodo restarts its ids when its store is cleared).
+                # Keep the dataset local and do not publish a deposition that cannot be tracked.
+                self.dsmetadata_repository.session.rollback()
+                logger.exception("Exception while storing the Zenodo concept: %s", exc)
+                msg = "the dataset was saved, but its Zenodo concept is invalid or already in use"
+                return {"status": "partial", "code": 200, "message": msg}
             try:
                 for feature_model in dataset.feature_models:
                     zenodo.upload_file(dataset, deposition_id, feature_model)
                 zenodo.publish_deposition(deposition_id)
-                deposition_doi = zenodo.get_doi(deposition_id)
-                self.update_dsmetadata(dataset.ds_meta_data_id, dataset_doi=deposition_doi)
+                deposition = zenodo.get_deposition(deposition_id)
+                self.update_dsmetadata(
+                    dataset.ds_meta_data_id,
+                    dataset_doi=deposition.get("doi"),
+                    dataset_concept_doi=deposition.get("conceptdoi"),
+                )
             except Exception as exc:
                 msg = f"could not upload feature models to Zenodo and update DOI: {exc}"
                 # The local dataset already exists; surface a 200 with a warning.
@@ -255,6 +714,10 @@ class DataSetService(BaseService):
     def get_uvlhub_doi(self, dataset: DataSet) -> str:
         domain = os.getenv("DOMAIN", "localhost")
         return f"http://{domain}/doi/{dataset.ds_meta_data.dataset_doi}"
+
+    def get_standings(self, dataset_or_sources) -> list[TeamStats]:
+        """Calcula la clasificación y estadísticas por equipo para un dataset o lista de CSVs."""
+        return StandingsService().calculate(dataset_or_sources)
 
 
 class AuthorService(BaseService):

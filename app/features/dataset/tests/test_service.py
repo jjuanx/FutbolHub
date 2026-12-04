@@ -1,18 +1,34 @@
 """Service-level tests for dataset — orchestration on top of a real database."""
 
+import logging
 import os
 import shutil
 from datetime import datetime, timezone
 from io import BytesIO
-from zipfile import ZipFile
+from types import SimpleNamespace
+from unittest.mock import patch
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import pytest
 from werkzeug.datastructures import FileStorage
 
+from app import db
 from app.features.auth.repositories import UserRepository
-from app.features.dataset.models import PublicationType
+from app.features.dataset.models import (
+    DatasetType,
+    DSDownloadRecord,
+    DSMetaData,
+    DSViewRecord,
+    FootballDataSet,
+    MetadataChange,
+    PublicationType,
+)
 from app.features.dataset.repositories import AuthorRepository, DataSetRepository, DSMetaDataRepository
+from app.features.dataset.seeders import ACTIVITY_PROFILES, VIEWS_PER_DOWNLOAD, DatasetActivitySeeder
 from app.features.dataset.services import (
+    MAX_ZIP_ENTRIES,
+    MAX_ZIP_SIZE,
+    MAX_ZIP_UNCOMPRESSED_SIZE,
     DataSetService,
     DOIMappingService,
     DSDownloadRecordService,
@@ -27,12 +43,13 @@ def _make_user(email):
     return UserRepository().create(email=email, password="secret")
 
 
-def _make_dataset(user, title="Sample dataset", doi=None):
+def _make_dataset(user, title="Sample dataset", doi=None, deposition_id=None):
     meta = DSMetaDataRepository().create(
         title=title,
         description=f"Description for {title}",
         publication_type=PublicationType.DATA_MANAGEMENT_PLAN,
         dataset_doi=doi,
+        deposition_id=deposition_id,
         tags="tag1,tag2",
     )
     return DataSetRepository().create(
@@ -218,3 +235,893 @@ def test_build_download_archive_yields_an_empty_zip_when_nothing_was_uploaded(
         with ZipFile(os.path.join(tmp_dir, zip_name)) as archive:
             assert archive.namelist() == []
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def test_activity_seeder_records_downloads_and_views_for_every_dataset(test_app, clean_database):
+    with test_app.app_context():
+        user = _make_user("activity@example.com")
+        datasets = [_make_dataset(user, title=f"Dataset {n}") for n in range(2)]
+
+        DatasetActivitySeeder().run()
+
+        for dataset, profile in zip(datasets, ACTIVITY_PROFILES):
+            downloads = DSDownloadRecord.query.filter_by(dataset_id=dataset.id).count()
+            views = DSViewRecord.query.filter_by(dataset_id=dataset.id).count()
+            assert downloads == sum(profile)
+            assert views == sum(profile) * VIEWS_PER_DOWNLOAD
+
+
+# --------------------------------------------------------------------------
+# Football upload (#18): temporary CSV files and creation of the dataset
+# --------------------------------------------------------------------------
+
+CSV_HEADER = "jornada,fecha,local,visitante,goles_local,goles_visitante"
+CSV_IDA = f"{CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,1,1\n1,2024-08-15,Betis,Girona,2,0\n"
+CSV_VUELTA = f"{CSV_HEADER}\n20,2025-01-17,Getafe,Athletic,0,2\n20,2025-01-18,Girona,Betis,1,1\n"
+
+
+def _csv_upload(filename, content=CSV_IDA):
+    return FileStorage(stream=BytesIO(content.encode("utf-8")), filename=filename, content_type="text/csv")
+
+
+def _uploader(user, temp_folder):
+    """The logged-in user as the service sees it: a real row plus a profile and a temp folder."""
+    profile = SimpleNamespace(name="Olivia", surname="Owner", affiliation="US", orcid=None)
+    return SimpleNamespace(id=user.id, profile=profile, temp_folder=lambda: str(temp_folder))
+
+
+def _football_form(filenames, teams="4", season="2024-25"):
+    def field(value):
+        return SimpleNamespace(data=value)
+
+    return SimpleNamespace(
+        results_files=[SimpleNamespace(filename=field(name)) for name in filenames],
+        season=field(season),
+        number_of_teams=field(teams),
+        competition=field("LaLiga"),
+        country=field("España"),
+        data_source=field("https://github.com/openfootball/football.json"),
+        get_dsmetadata=lambda: {"title": "LaLiga 2024-25", "description": "Resultados", "tags": "futbol"},
+        get_authors=lambda: [],
+    )
+
+
+def _stage_csv_files(folder, **files):
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, content in files.items():
+        (folder / name).write_text(content, encoding="utf-8")
+
+
+def test_save_temp_csv_rejects_files_that_are_not_csv(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        result = DataSetService().save_temp_csv(_uvl_upload("model.uvl"), owner)
+
+        assert result["status"] == "error"
+        assert result["code"] == 400
+        assert result["message"] == "No valid file"
+        assert not os.path.isdir(owner.temp_folder())
+
+
+def test_save_temp_csv_keeps_a_valid_file_and_disambiguates_repeated_names(
+    test_app, clean_database, monkeypatch, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        service = DataSetService()
+
+        first = service.save_temp_csv(_csv_upload("ida.csv"), owner)
+        second = service.save_temp_csv(_csv_upload("ida.csv"), owner)
+
+        assert (first["code"], first["filename"]) == (200, "ida.csv")
+        assert second["filename"] == "ida (1).csv"
+        assert sorted(os.listdir(owner.temp_folder())) == ["ida (1).csv", "ida.csv"]
+
+
+def test_save_temp_csv_rejects_an_invalid_file_and_reports_its_rows(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        broken = f"{CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,x,1\n"
+
+        result = DataSetService().save_temp_csv(_csv_upload("roto.csv", broken), owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert result["errors"][0]["row"] == 2
+        assert not os.path.isdir(owner.temp_folder())
+
+
+def test_upload_football_dataset_creates_the_dataset_with_its_metrics(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    with test_app.app_context():
+        user = _make_user("owner@example.com")
+        temp = tmp_path / "temp"
+        _stage_csv_files(temp, **{"ida.csv": CSV_IDA, "vuelta.csv": CSV_VUELTA})
+
+        result = DataSetService().upload_football_dataset(
+            _football_form(["ida.csv", "vuelta.csv"]), _uploader(user, temp)
+        )
+
+        assert (result["status"], result["code"]) == ("ok", 200)
+        dataset = FootballDataSet.query.one()
+        assert (dataset.competition, dataset.season, dataset.number_of_teams) == ("LaLiga", "2024-25", 4)
+        metrics = dataset.ds_meta_data.ds_metrics
+        assert (metrics.number_of_matches, metrics.number_of_teams) == (4, 4)
+        assert sorted(rf.number_of_matches for rf in dataset.results_files) == [2, 2]
+        assert sorted(hubfile.name for hubfile in dataset.files()) == ["ida.csv", "vuelta.csv"]
+        dest = tmp_path / "uploads" / f"user_{user.id}" / f"dataset_{dataset.id}"
+        assert sorted(os.listdir(dest)) == ["ida.csv", "vuelta.csv"]
+        assert not temp.exists()
+
+
+def test_upload_football_dataset_rejects_a_wrong_number_of_teams(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    with test_app.app_context():
+        user = _make_user("owner@example.com")
+        temp = tmp_path / "temp"
+        _stage_csv_files(temp, **{"ida.csv": CSV_IDA})
+
+        result = DataSetService().upload_football_dataset(
+            _football_form(["ida.csv"], teams="20"), _uploader(user, temp)
+        )
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert "20" in result["message"]
+        assert FootballDataSet.query.count() == 0
+        assert (temp / "ida.csv").exists()
+
+
+def test_upload_football_dataset_reports_the_file_and_row_of_a_repeated_match(
+    test_app, clean_database, monkeypatch, tmp_path
+):
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    with test_app.app_context():
+        user = _make_user("owner@example.com")
+        temp = tmp_path / "temp"
+        repeated = f"{CSV_HEADER}\n20,2025-01-17,Athletic,Getafe,3,3\n"
+        _stage_csv_files(temp, **{"ida.csv": CSV_IDA, "repetido.csv": repeated})
+
+        result = DataSetService().upload_football_dataset(
+            _football_form(["ida.csv", "repetido.csv"], teams="2"), _uploader(user, temp)
+        )
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert [(e["file"], e["row"]) for e in result["errors"]] == [("repetido.csv", 2)]
+        assert FootballDataSet.query.count() == 0
+
+
+def test_upload_football_dataset_rejects_files_that_are_not_in_the_temp_folder(
+    test_app, clean_database, monkeypatch, tmp_path
+):
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    with test_app.app_context():
+        user = _make_user("owner@example.com")
+
+        result = DataSetService().upload_football_dataset(
+            _football_form(["../secreto.csv"]), _uploader(user, tmp_path / "temp")
+        )
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert FootballDataSet.query.count() == 0
+
+
+# ── upload_dataset: concept and version from Zenodo (#33) ───────────────────
+
+
+class _FakeZenodo:
+    """Zenodo/fakenodo double: ``conceptrecid`` comes as a string, like the real API."""
+
+    def create_new_deposition(self, dataset):
+        return {"id": 101, "conceptrecid": "100"}
+
+    def upload_file(self, dataset, deposition_id, feature_model):
+        pass
+
+    def publish_deposition(self, deposition_id):
+        return {}
+
+    def get_deposition(self, deposition_id):
+        return {"id": deposition_id, "doi": "10.5281/zenodo.101", "conceptdoi": "10.5281/zenodo.100"}
+
+
+def test_upload_dataset_stores_the_concept_returned_by_zenodo(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner)
+        service = DataSetService()
+        monkeypatch.setattr(service, "create_from_form", lambda form, current_user: dataset)
+        monkeypatch.setattr(service, "move_feature_models", lambda dataset: None)
+        monkeypatch.setattr("app.features.zenodo.services.ZenodoService", _FakeZenodo)
+
+        result = service.upload_dataset(form=None, current_user=owner)
+
+        assert result["status"] == "ok"
+        meta = DSMetaDataRepository().get_by_id(dataset.ds_meta_data_id)
+        assert meta.deposition_id == 101
+        assert meta.concept_rec_id == 100
+        assert meta.dataset_doi == "10.5281/zenodo.101"
+        assert meta.dataset_concept_doi == "10.5281/zenodo.100"
+        assert meta.version_label() == "v1.0"
+
+
+# --------------------------------------------------------------------------
+# Edit metadata (#37)
+# --------------------------------------------------------------------------
+
+
+def _make_football_dataset(user, competition="LaLiga", country="España", data_source="openfootball"):
+    meta = DSMetaDataRepository().create(
+        title="LaLiga 2024-25",
+        description="Resultados",
+        publication_type=PublicationType.OTHER,
+        tags="futbol",
+    )
+    dataset = FootballDataSet(
+        user_id=user.id,
+        ds_meta_data_id=meta.id,
+        competition=competition,
+        country=country,
+        season="2024-25",
+        number_of_teams=20,
+        data_source=data_source,
+    )
+    db.session.add(dataset)
+    db.session.commit()
+    return dataset
+
+
+def test_update_metadata_changes_the_fields_and_reports_old_and_new_values(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Draft", doi="10.1234/draft")
+
+        result = DataSetService().update_metadata(
+            dataset,
+            {
+                "title": "Final title",
+                "description": dataset.ds_meta_data.description,
+                "publication_type": PublicationType.THESIS,
+                "publication_doi": "https://doi.org/10.5555/paper",
+                "tags": "one,two",
+            },
+            owner,
+        )
+
+        assert (result["status"], result["code"]) == ("ok", 200)
+        assert result["changes"] == {
+            "title": {"old": "Draft", "new": "Final title"},
+            "publication_type": {"old": "DATA_MANAGEMENT_PLAN", "new": "THESIS"},
+            "publication_doi": {"old": None, "new": "https://doi.org/10.5555/paper"},
+            "tags": {"old": "tag1,tag2", "new": "one,two"},
+        }
+        stored = DSMetaData.query.one()
+        assert (stored.title, stored.publication_type, stored.tags) == (
+            "Final title",
+            PublicationType.THESIS,
+            "one,two",
+        )
+
+
+def test_update_metadata_keeps_the_doi_and_the_deposition(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Published", doi="10.1234/published")
+
+        DataSetService().update_metadata(dataset, {"title": "Renamed"}, owner)
+
+        stored = DSMetaData.query.one()
+        assert stored.dataset_doi == "10.1234/published"
+        assert (stored.version_major, stored.version_minor) == (1, 0)
+
+
+def test_update_metadata_without_changes_reports_none(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Same")
+
+        result = DataSetService().update_metadata(
+            dataset, {"title": "  Same ", "description": "Description for Same", "tags": "tag1,tag2"}, owner
+        )
+
+        assert (result["status"], result["code"], result["changes"]) == ("ok", 200, {})
+
+
+def test_update_metadata_does_not_leak_database_errors(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Draft")
+        service = DataSetService()
+
+        with patch.object(service.repository.session, "commit", side_effect=Exception("SELECT secret FROM users")):
+            result = service.update_metadata(dataset, {"title": "Changed"}, owner)
+
+        assert (result["status"], result["code"]) == ("error", 500)
+        assert result["message"] == "The metadata could not be saved"
+        assert "secret" not in result["message"]
+        assert DSMetaData.query.one().title == "Draft"
+
+
+UPDATE_DEPOSITION = "app.features.zenodo.services.ZenodoService.update_deposition_metadata"
+
+
+def test_update_metadata_of_a_published_dataset_updates_the_deposition_and_bumps_the_minor_version(
+    test_app, clean_database
+):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Published", doi="10.1234/published", deposition_id=7)
+
+        with patch(UPDATE_DEPOSITION) as update_deposition:
+            result = DataSetService().update_metadata(dataset, {"title": "Renamed"}, owner)
+
+        assert (result["status"], result["code"]) == ("ok", 200)
+        update_deposition.assert_called_once_with(7, dataset)
+        stored = DSMetaData.query.one()
+        assert stored.title == "Renamed"
+        assert stored.dataset_doi == "10.1234/published"
+        assert (stored.version_major, stored.version_minor) == (1, 1)
+        assert dataset.get_version() == "v1.1"
+
+
+def test_each_edit_of_a_published_dataset_moves_to_the_next_minor_version(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Published", doi="10.1234/published", deposition_id=7)
+        service = DataSetService()
+
+        with patch(UPDATE_DEPOSITION):
+            service.update_metadata(dataset, {"title": "Second title"}, owner)
+            service.update_metadata(dataset, {"title": "Third title"}, owner)
+
+        assert dataset.get_version() == "v1.2"
+        assert DSMetaData.query.one().dataset_doi == "10.1234/published"
+
+
+def test_update_metadata_without_changes_does_not_touch_the_deposition_or_the_version(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Same", doi="10.1234/same", deposition_id=7)
+
+        with patch(UPDATE_DEPOSITION) as update_deposition:
+            result = DataSetService().update_metadata(dataset, {"title": "Same"}, owner)
+
+        assert result["changes"] == {}
+        update_deposition.assert_not_called()
+        assert dataset.get_version() == "v1.0"
+
+
+def test_update_metadata_of_a_dataset_without_deposition_keeps_the_version(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Not synchronized")
+
+        with patch(UPDATE_DEPOSITION) as update_deposition:
+            result = DataSetService().update_metadata(dataset, {"title": "Renamed"}, owner)
+
+        assert (result["status"], result["code"]) == ("ok", 200)
+        update_deposition.assert_not_called()
+        assert DSMetaData.query.one().title == "Renamed"
+        assert dataset.get_version() == "v1.0"
+
+
+def test_update_metadata_changes_nothing_when_the_deposition_cannot_be_updated(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Published", doi="10.1234/published", deposition_id=7)
+
+        with patch(UPDATE_DEPOSITION, side_effect=Exception("connection refused to zenodo.example")):
+            result = DataSetService().update_metadata(dataset, {"title": "Renamed"}, owner)
+
+        assert (result["status"], result["code"]) == ("error", 502)
+        assert result["message"] == "The deposition could not be updated; nothing was changed"
+        assert "zenodo.example" not in result["message"]
+        stored = DSMetaData.query.one()
+        assert stored.title == "Published"
+        assert (stored.version_major, stored.version_minor) == (1, 0)
+
+
+def test_update_metadata_rejects_anyone_but_the_owner(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        other = _make_user("other@example.com")
+        dataset = _make_dataset(owner, title="Mine")
+
+        result = DataSetService().update_metadata(dataset, {"title": "Stolen"}, other)
+
+        assert (result["status"], result["code"]) == ("error", 403)
+        assert DSMetaData.query.one().title == "Mine"
+
+
+def test_update_metadata_turns_empty_optional_text_into_none(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Tagged")
+
+        result = DataSetService().update_metadata(dataset, {"tags": ""}, owner)
+
+        assert result["changes"] == {"tags": {"old": "tag1,tag2", "new": None}}
+        assert DSMetaData.query.one().tags is None
+
+
+def test_update_metadata_edits_the_football_fields_of_a_football_dataset(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_football_dataset(owner)
+
+        result = DataSetService().update_metadata(
+            dataset,
+            {"competition": "Segunda", "country": "Portugal", "data_source": "https://example.test/data"},
+            owner,
+        )
+
+        assert result["code"] == 200
+        assert set(result["changes"]) == {"competition", "country", "data_source"}
+        stored = FootballDataSet.query.one()
+        assert (stored.competition, stored.country, stored.season, stored.number_of_teams) == (
+            "Segunda",
+            "Portugal",
+            "2024-25",
+            20,
+        )
+
+
+def test_update_metadata_rejects_an_empty_football_field_and_changes_nothing(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_football_dataset(owner)
+
+        result = DataSetService().update_metadata(dataset, {"title": "New title", "competition": ""}, owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert "competition" in result["message"]
+        assert DSMetaData.query.one().title == "LaLiga 2024-25"
+        assert FootballDataSet.query.one().competition == "LaLiga"
+
+
+def test_update_metadata_ignores_football_fields_on_a_uvl_dataset(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Uvl")
+
+        result = DataSetService().update_metadata(dataset, {"competition": "LaLiga"}, owner)
+
+        assert result["changes"] == {}
+        assert dataset.dataset_type == DatasetType.UVL.value
+
+
+def test_get_any_dataset_finds_datasets_of_every_type(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        uvl = _make_dataset(owner, title="Uvl")
+        football = _make_football_dataset(owner)
+
+        service = DataSetService()
+        assert service.get_any_dataset(uvl.id).id == uvl.id
+        assert service.get_any_dataset(football.id).id == football.id
+        assert service.get_any_dataset(9999) is None
+
+
+def test_get_or_404_finds_football_datasets_and_404s_for_unknown_ids(test_app, clean_database):
+    from werkzeug.exceptions import NotFound
+
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        uvl = _make_dataset(owner, title="Uvl")
+        meta = DSMetaDataRepository().create(title="Football", description="d", publication_type=PublicationType.OTHER)
+        football = FootballDataSet(
+            user_id=owner.id,
+            ds_meta_data_id=meta.id,
+            competition="LaLiga",
+            country="España",
+            season="2024-25",
+            number_of_teams=20,
+            data_source="openfootball",
+        )
+        db.session.add(football)
+        db.session.commit()
+
+        service = DataSetService()
+        assert service.get_or_404(uvl.id).id == uvl.id
+        assert isinstance(service.get_or_404(football.id), FootballDataSet)
+        with pytest.raises(NotFound):
+            service.get_or_404(9999)
+
+
+def _upload_with(zenodo, dataset, owner, monkeypatch):
+    service = DataSetService()
+    monkeypatch.setattr(service, "create_from_form", lambda form, current_user: dataset)
+    monkeypatch.setattr(service, "move_feature_models", lambda dataset: None)
+    monkeypatch.setattr("app.features.zenodo.services.ZenodoService", zenodo)
+    return service.upload_dataset(form=None, current_user=owner)
+
+
+def test_upload_dataset_is_partial_when_the_concept_is_already_stored(test_app, clean_database, monkeypatch, tmp_path):
+    """Fakenodo restarts its ids when its store is cleared, so a concept can come back repeated."""
+    published = []
+
+    class RepeatedConcept(_FakeZenodo):
+        def publish_deposition(self, deposition_id):
+            published.append(deposition_id)
+
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        first = _make_dataset(owner, title="First")
+        DSMetaDataRepository().update(first.ds_meta_data_id, concept_rec_id=100, dataset_doi="10.5281/zenodo.101")
+        second = _make_dataset(owner, title="Second")
+
+        result = _upload_with(RepeatedConcept, second, owner, monkeypatch)
+
+        assert (result["status"], result["code"]) == ("partial", 200)
+        assert "SQL" not in result["message"] and "UPDATE" not in result["message"]
+        assert published == []
+        # The session is usable again, the new dataset stays local and the first one is untouched.
+        second_meta = DSMetaDataRepository().get_by_id(second.ds_meta_data_id)
+        assert (second_meta.deposition_id, second_meta.concept_rec_id, second_meta.dataset_doi) == (None, None, None)
+        assert DSMetaDataRepository().get_by_id(first.ds_meta_data_id).dataset_doi == "10.5281/zenodo.101"
+
+
+def test_upload_dataset_is_partial_when_the_concept_is_not_a_number(test_app, clean_database, monkeypatch, tmp_path):
+    class InvalidConcept(_FakeZenodo):
+        def create_new_deposition(self, dataset):
+            return {"id": 101, "conceptrecid": "abc"}
+
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner)
+
+        result = _upload_with(InvalidConcept, dataset, owner, monkeypatch)
+
+        assert (result["status"], result["code"]) == ("partial", 200)
+        assert DSMetaDataRepository().get_by_id(dataset.ds_meta_data_id).concept_rec_id is None
+
+
+# --------------------------------------------------------------------------
+# ZIP upload (#30): unpacking, zip slip and zip bomb
+# --------------------------------------------------------------------------
+
+
+def _zip_bytes(entries, compression=ZIP_DEFLATED):
+    """A ZIP in memory from ``{entry name: bytes or str}``; the names are written as given (no sanitising)."""
+    buffer = BytesIO()
+    with ZipFile(buffer, "w", compression) as archive:
+        for name, content in entries.items():
+            info = ZipInfo("entry")
+            info.filename = name  # ZipInfo(name) would turn "\\" into "/" on Windows
+            archive.writestr(info, content, compress_type=compression)
+    return buffer.getvalue()
+
+
+def _zip_upload(content, filename="temporada.zip"):
+    if not isinstance(content, bytes):
+        content = _zip_bytes(content)
+    return FileStorage(stream=BytesIO(content), filename=filename, content_type="application/zip")
+
+
+def test_save_temp_zip_keeps_every_valid_csv_and_skips_the_rest(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        archive = {
+            "ida.csv": CSV_IDA,
+            "datos/vuelta.CSV": CSV_VUELTA,
+            "leeme.txt": "notas",
+            "__MACOSX/._ida.csv": b"\x00\x05",
+            ".DS_Store": b"\x00",
+        }
+
+        result = DataSetService().save_temp_zip(_zip_upload(archive), owner)
+
+        assert (result["status"], result["code"]) == ("ok", 200)
+        assert result["filenames"] == ["ida.csv", "vuelta.CSV"]
+        assert result["skipped"] == ["leeme.txt"]
+        assert sorted(os.listdir(owner.temp_folder())) == ["ida.csv", "vuelta.CSV"]
+
+
+def test_save_temp_zip_disambiguates_names_repeated_in_the_zip_and_in_the_temp_folder(
+    test_app, clean_database, monkeypatch, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        service = DataSetService()
+        assert service.save_temp_csv(_csv_upload("ida.csv"), owner)["filename"] == "ida.csv"
+
+        result = service.save_temp_zip(_zip_upload({"a/ida.csv": CSV_IDA, "b/ida.csv": CSV_VUELTA}), owner)
+
+        assert result["filenames"] == ["ida (1).csv", "ida (2).csv"]
+        assert sorted(os.listdir(owner.temp_folder())) == ["ida (1).csv", "ida (2).csv", "ida.csv"]
+
+
+def test_save_temp_zip_rejects_the_whole_zip_when_a_csv_is_invalid_and_names_the_file(
+    test_app, clean_database, monkeypatch, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        broken = f"{CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,x,1\n"
+
+        result = DataSetService().save_temp_zip(_zip_upload({"ida.csv": CSV_IDA, "jornada/rota.csv": broken}), owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert result["errors"][0]["file"] == "jornada/rota.csv"
+        assert result["errors"][0]["row"] == 2
+        assert not os.path.isdir(owner.temp_folder())
+
+
+def test_save_temp_zip_rejects_a_zip_without_csv_files(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+
+        result = DataSetService().save_temp_zip(_zip_upload({"leeme.txt": "notas", "datos/": ""}), owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert result["message"] == "The ZIP does not contain any CSV file"
+        assert not os.path.isdir(owner.temp_folder())
+
+
+def test_save_temp_zip_rejects_a_file_that_is_not_a_zip(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+
+        result = DataSetService().save_temp_zip(_zip_upload(b"esto no es un zip"), owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert result["message"] == "The file is not a valid ZIP archive"
+
+
+@pytest.mark.parametrize(
+    "evil_name",
+    [
+        "../evil.csv",
+        "datos/../../evil.csv",
+        "/etc/evil.csv",
+        "C:/evil.csv",
+        "..\\evil.csv",
+        "datos\\evil.csv",
+    ],
+)
+def test_save_temp_zip_rejects_zip_slip_paths_and_writes_nothing(
+    test_app, clean_database, monkeypatch, tmp_path, evil_name
+):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+
+        result = DataSetService().save_temp_zip(_zip_upload({"ida.csv": CSV_IDA, evil_name: CSV_VUELTA}), owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert "unsafe path" in result["message"]
+        assert not os.path.isdir(owner.temp_folder())
+        assert not (tmp_path / "evil.csv").exists()
+        assert not (tmp_path.parent / "evil.csv").exists()
+
+
+def test_save_temp_zip_rejects_symbolic_links(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        buffer = BytesIO()
+        with ZipFile(buffer, "w") as archive:
+            link = ZipInfo("enlace.csv")
+            link.external_attr = 0o120777 << 16  # S_IFLNK
+            archive.writestr(link, "/etc/passwd")
+
+        result = DataSetService().save_temp_zip(_zip_upload(buffer.getvalue()), owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert "symbolic link" in result["message"]
+
+
+def test_save_temp_zip_rejects_a_zip_with_too_many_entries(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        entries = {f"jornada_{n}.csv": CSV_IDA for n in range(MAX_ZIP_ENTRIES + 1)}
+
+        result = DataSetService().save_temp_zip(_zip_upload(entries), owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert "too many files" in result["message"]
+        assert not os.path.isdir(owner.temp_folder())
+
+
+def test_save_temp_zip_rejects_a_zip_bomb(test_app, clean_database, monkeypatch, tmp_path):
+    """A few KB of zeros that decompress to more than the per-file limit: nothing is saved."""
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        bomb = f"{CSV_HEADER}\n" + "0" * (11 * 1024 * 1024)
+        content = _zip_bytes({"enorme.csv": bomb})
+        assert len(content) < 100 * 1024  # it really is small compressed
+
+        result = DataSetService().save_temp_zip(_zip_upload(content), owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert "too large once decompressed" in result["message"]
+        assert not os.path.isdir(owner.temp_folder())
+
+
+def test_save_temp_zip_limits_what_is_read_and_not_the_size_in_the_header(
+    test_app, clean_database, monkeypatch, tmp_path
+):
+    """The size an entry declares can be forged: the limit also applies to the bytes really decompressed."""
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        content = bytearray(_zip_bytes({"enorme.csv": f"{CSV_HEADER}\n" + "0" * (11 * 1024 * 1024)}))
+        # Overwrite the uncompressed size (central directory and local header) with a small number.
+        for signature, offset in ((b"PK\x01\x02", 24), (b"PK\x03\x04", 22)):
+            start = bytes(content).index(signature) + offset
+            content[start : start + 4] = (100).to_bytes(4, "little")
+
+        result = DataSetService().save_temp_zip(_zip_upload(bytes(content)), owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert "corrupt" in result["message"] or "too large" in result["message"]
+        assert not os.path.isdir(owner.temp_folder())
+
+
+def test_save_temp_zip_rejects_csv_files_that_together_exceed_the_decompressed_limit(
+    test_app, clean_database, monkeypatch, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        # Each file is under the per-file limit; together they are over the total one.
+        filler = f"{CSV_HEADER}\n" + "0" * (9 * 1024 * 1024)
+        count = MAX_ZIP_UNCOMPRESSED_SIZE // (9 * 1024 * 1024) + 1
+        assert count <= MAX_ZIP_ENTRIES
+        content = _zip_bytes({f"parte_{n}.csv": filler for n in range(count)})
+
+        result = DataSetService().save_temp_zip(_zip_upload(content), owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert "too large once decompressed" in result["message"]
+        assert not os.path.isdir(owner.temp_folder())
+
+
+def test_save_temp_zip_rejects_an_uploaded_archive_over_the_size_limit(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+
+        result = DataSetService().save_temp_zip(_zip_upload(b"0" * (MAX_ZIP_SIZE + 1)), owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert "too large" in result["message"]
+
+
+def test_an_edit_logs_each_changed_field_with_who_when_and_the_old_and_new_values(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Draft")
+
+        DataSetService().update_metadata(
+            dataset, {"title": "Final", "tags": "one,two", "description": dataset.ds_meta_data.description}, owner
+        )
+
+        log = {change.field: change for change in MetadataChange.query.all()}
+        assert set(log) == {"title", "tags"}
+        assert (log["title"].old_value, log["title"].new_value) == ("Draft", "Final")
+        assert (log["tags"].old_value, log["tags"].new_value) == ("tag1,tag2", "one,two")
+        assert {change.user_id for change in log.values()} == {owner.id}
+        assert {change.data_set_id for change in log.values()} == {dataset.id}
+        assert log["title"].changed_at == log["tags"].changed_at
+
+
+def test_a_field_that_was_empty_is_logged_with_no_old_value_and_one_that_is_cleared_with_no_new_value(
+    test_app, clean_database
+):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner)
+
+        DataSetService().update_metadata(dataset, {"publication_doi": "https://doi.org/10.5555/paper"}, owner)
+        DataSetService().update_metadata(dataset, {"publication_doi": "", "tags": ""}, owner)
+
+        doi_log = MetadataChange.query.filter_by(field="publication_doi").order_by(MetadataChange.id).all()
+        assert [(c.old_value, c.new_value) for c in doi_log] == [
+            (None, "https://doi.org/10.5555/paper"),
+            ("https://doi.org/10.5555/paper", None),
+        ]
+        assert MetadataChange.query.filter_by(field="tags").one().new_value is None
+
+
+def test_two_edits_leave_two_separate_entries_in_order(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="One")
+
+        DataSetService().update_metadata(dataset, {"title": "Two"}, owner)
+        DataSetService().update_metadata(dataset, {"title": "Three"}, owner)
+
+        log = MetadataChange.query.order_by(MetadataChange.id).all()
+        assert [(c.old_value, c.new_value) for c in log] == [("One", "Two"), ("Two", "Three")]
+        assert [c.field for c in dataset.metadata_changes] == ["title", "title"]
+
+
+def test_an_edit_that_changes_nothing_logs_nothing(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Same")
+
+        result = DataSetService().update_metadata(dataset, {"title": "Same", "tags": " tag1,tag2 "}, owner)
+
+        assert result["changes"] == {}
+        assert MetadataChange.query.count() == 0
+
+
+def test_an_edit_that_is_rejected_or_fails_logs_nothing(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        other = _make_user("other@example.com")
+        dataset = _make_dataset(owner, title="Draft")
+        service = DataSetService()
+
+        assert service.update_metadata(dataset, {"title": "Stolen"}, other)["code"] == 403
+        with patch.object(service.repository.session, "commit", side_effect=Exception("boom")):
+            assert service.update_metadata(dataset, {"title": "Changed"}, owner)["code"] == 500
+
+        assert MetadataChange.query.count() == 0
+        assert DSMetaData.query.one().title == "Draft"
+
+
+def test_the_football_fields_are_logged_too(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_football_dataset(owner)
+
+        DataSetService().update_metadata(dataset, {"competition": "Segunda", "country": "Portugal"}, owner)
+
+        log = {c.field: (c.old_value, c.new_value) for c in MetadataChange.query.all()}
+        assert set(log) == {"competition", "country"}
+        assert log["country"][1] == "Portugal"
+
+
+def test_the_change_log_names_the_profile_of_the_author_and_never_their_email(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Draft")
+        DataSetService().update_metadata(dataset, {"title": "Final"}, owner)
+
+        change = MetadataChange.query.one()
+
+        assert change.author_name() == "Owner"
+        assert "owner@example.com" not in change.author_name()
+
+
+def test_deleting_a_dataset_deletes_its_change_log(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Draft")
+        DataSetService().update_metadata(dataset, {"title": "Final"}, owner)
+
+        db.session.delete(dataset)
+        db.session.commit()
+
+        assert MetadataChange.query.count() == 0
+
+
+def test_a_transport_error_never_writes_the_access_token_in_the_logs(test_app, clean_database, monkeypatch, caplog):
+    sentinel = "sentinel-token-38-do-not-log"
+    monkeypatch.setenv("ZENODO_ACCESS_TOKEN", sentinel)
+    # Port 9 on loopback is closed: requests fails with an error whose text includes the URL and its token.
+    monkeypatch.setenv("ZENODO_API_URL", "http://127.0.0.1:9/api/deposit/depositions")
+    caplog.set_level(logging.DEBUG)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Draft", doi="10.1234/draft", deposition_id=7)
+
+        result = DataSetService().update_metadata(dataset, {"title": "Changed"}, owner)
+
+        assert result["code"] == 502
+        assert DSMetaData.query.one().title == "Draft"
+    assert "could not be updated" in caplog.text
+    assert sentinel not in caplog.text

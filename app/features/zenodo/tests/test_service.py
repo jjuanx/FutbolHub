@@ -140,7 +140,7 @@ def test_create_new_deposition_builds_a_dataset_payload(test_app, clean_database
         # publication_type "none" means the deposition is a plain dataset, so the key is omitted.
         assert metadata["upload_type"] == "dataset"
         assert "publication_type" not in metadata
-        assert metadata["keywords"] == ["uvlhub"]
+        assert metadata["keywords"] == ["futbolhub"]
         assert metadata["access_right"] == "open"
         assert metadata["license"] == "CC-BY-4.0"
         assert metadata["creators"] == [{"name": "Jane Doe"}]
@@ -166,12 +166,59 @@ def test_create_new_deposition_builds_a_publication_payload_with_tags_and_author
         metadata = requests_mock.post.call_args[1]["json"]["metadata"]
         assert metadata["upload_type"] == "publication"
         assert metadata["publication_type"] == "article"
-        assert metadata["keywords"] == ["spl", "uvl", "uvlhub"]
+        assert metadata["keywords"] == ["spl", "uvl", "futbolhub"]
         # affiliation/orcid are only emitted when the author actually has them.
         assert metadata["creators"] == [
             {"name": "Jane Doe", "affiliation": "Uni", "orcid": "0000-0001"},
             {"name": "John Roe"},
         ]
+
+
+def test_update_deposition_metadata_opens_the_edition_updates_and_publishes_again(test_app, clean_database):
+    with test_app.app_context():
+        dataset = _create_dataset("update-deposition@example.com", tags="spl")
+        service = ZenodoService()
+
+        with patch("app.features.zenodo.services.requests") as requests_mock:
+            requests_mock.post.side_effect = [_response(201), _response(202, {"doi": "10.1234/same"})]
+            requests_mock.put.return_value = _response(200)
+            assert service.update_deposition_metadata(42, dataset) == {"doi": "10.1234/same"}
+
+        base = f"{service.ZENODO_API_URL}/42"
+        assert [call[0][0] for call in requests_mock.post.call_args_list] == [
+            f"{base}/actions/edit",
+            f"{base}/actions/publish",
+        ]
+        assert requests_mock.put.call_args[0][0] == base
+        metadata = requests_mock.put.call_args[1]["json"]["metadata"]
+        assert metadata["title"] == "Sample dataset"
+        assert metadata["keywords"] == ["spl", "futbolhub"]
+
+
+def test_update_deposition_metadata_raises_when_the_edition_cannot_be_opened(test_app, clean_database):
+    with test_app.app_context():
+        dataset = _create_dataset("edition-refused@example.com")
+
+        with patch("app.features.zenodo.services.requests") as requests_mock:
+            requests_mock.post.return_value = _response(409)
+            with pytest.raises(Exception, match="Failed to open the deposition for editing"):
+                ZenodoService().update_deposition_metadata(42, dataset)
+
+        requests_mock.put.assert_not_called()
+
+
+def test_update_deposition_metadata_discards_the_edition_when_the_update_fails(test_app, clean_database):
+    with test_app.app_context():
+        dataset = _create_dataset("update-refused@example.com")
+        service = ZenodoService()
+
+        with patch("app.features.zenodo.services.requests") as requests_mock:
+            requests_mock.post.side_effect = [_response(201), _response(201)]
+            requests_mock.put.return_value = _response(400, {"message": "bad metadata"})
+            with pytest.raises(Exception, match="Failed to update the deposition metadata"):
+                service.update_deposition_metadata(42, dataset)
+
+        assert requests_mock.post.call_args_list[-1][0][0] == f"{service.ZENODO_API_URL}/42/actions/discard"
 
 
 def test_create_new_deposition_raises_when_zenodo_rejects_it(test_app, clean_database):

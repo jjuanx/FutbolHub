@@ -1,6 +1,6 @@
 from flask_wtf import FlaskForm
 from wtforms import FieldList, FormField, SelectField, StringField, SubmitField, TextAreaField
-from wtforms.validators import URL, DataRequired, Optional
+from wtforms.validators import URL, DataRequired, Length, Optional
 
 from app.features.dataset.models import PublicationType
 
@@ -94,3 +94,83 @@ class DataSetForm(FlaskForm):
 
     def get_feature_models(self):
         return [fm.get_feature_model() for fm in self.feature_models]
+
+
+class EditDataSetForm(FlaskForm):
+    """Metadata an owner can edit once a dataset exists (#37).
+
+    Authors, files and the DOI are not editable here. The football fields are only shown, and only
+    applied, when the dataset is a football one.
+    """
+
+    title = StringField("Title", validators=[DataRequired(), Length(max=120)])
+    desc = TextAreaField("Description", validators=[DataRequired()])
+    publication_type = SelectField(
+        "Publication type",
+        choices=[(pt.value, pt.name.replace("_", " ").title()) for pt in PublicationType],
+        validators=[DataRequired()],
+    )
+    publication_doi = StringField("Publication DOI", validators=[Optional(), URL(), Length(max=120)])
+    tags = StringField("Tags (separated by commas)", validators=[Optional(), Length(max=120)])
+    competition = StringField("Competition", validators=[Optional(), Length(max=120)])
+    country = StringField("Country", validators=[Optional(), Length(max=120)])
+    data_source = StringField("Source of the data", validators=[Optional(), Length(max=255)])
+
+    submit = SubmitField("Save changes")
+
+    @classmethod
+    def from_dataset(cls, dataset):
+        meta = dataset.ds_meta_data
+        return cls(
+            title=meta.title,
+            desc=meta.description,
+            publication_type=meta.publication_type.value,
+            publication_doi=meta.publication_doi,
+            tags=meta.tags,
+            competition=getattr(dataset, "competition", None),
+            country=getattr(dataset, "country", None),
+            data_source=getattr(dataset, "data_source", None),
+        )
+
+    def get_changes(self):
+        """The submitted values, keyed by the model attribute they edit."""
+        return {
+            "title": self.title.data,
+            "description": self.desc.data,
+            "publication_type": PublicationType(self.publication_type.data),
+            "publication_doi": self.publication_doi.data,
+            "tags": self.tags.data,
+            "competition": self.competition.data,
+            "country": self.country.data,
+            "data_source": self.data_source.data,
+        }
+
+
+class ResultsFileForm(FlaskForm):
+    filename = StringField("CSV filename", validators=[DataRequired(), Length(max=120)])
+
+    class Meta:
+        csrf = False  # disable CSRF because is subform
+
+
+class FootballDataSetForm(FlaskForm):
+    """Metadata of a football dataset: one season of a competition, in one or more results CSV files (#18)."""
+
+    title = StringField("Title", validators=[DataRequired(), Length(max=120)])
+    desc = TextAreaField("Description", validators=[DataRequired()])
+    competition = StringField("Competition", validators=[DataRequired(), Length(max=120)])
+    country = StringField("Country", validators=[DataRequired(), Length(max=120)])
+    season = StringField("Season (e.g. 2024-25)", validators=[DataRequired(), Length(max=9)])
+    number_of_teams = StringField("Number of teams", validators=[DataRequired()])
+    data_source = StringField("Source of the data", validators=[DataRequired(), Length(max=255)])
+    tags = StringField("Tags (separated by commas)", validators=[Length(max=120)])
+    authors = FieldList(FormField(AuthorForm))
+    results_files = FieldList(FormField(ResultsFileForm), min_entries=1)
+
+    submit = SubmitField("Submit")
+
+    def get_dsmetadata(self):
+        return {"title": self.title.data, "description": self.desc.data, "tags": self.tags.data}
+
+    def get_authors(self):
+        return [author.get_author() for author in self.authors]

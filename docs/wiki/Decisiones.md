@@ -1,5 +1,86 @@
 # Decisiones del Equipo — FutbolHub
 
+### 29/11/2026 — Conexión configurable del hub con Fakenodo (#29)
+
+- **Propuesta de Manuel:** resolver cliente y enlaces de registro desde
+  `ZENODO_API_URL`. Los ejemplos de desarrollo y el CI apuntan a Fakenodo;
+  producción conserva su valor por defecto y no carga el simulador.
+- **Validación:** subida completa del hub con HTTP local real y sin token,
+  persistencia del DOI y concepto, y enlace local del dataset.
+- **Estado:** aprobada por Juan María el 04/12/2026 sobre `86c8615`, con
+  CI completo en verde. Integrada en `trunk` el mismo día, conservando
+  CSV/ZIP, rebranding, edición de metadatos y CD. Desbloquea la sincronización
+  de fútbol de #24. Véase la [guía de configuración](../fakenodo-config.md).
+
+### 03/12/2026 — Propuesta de despliegue continuo (#9)
+
+- `workflow_run` escucha los tres CI de `main`; se exige su éxito para el
+  mismo SHA antes de enviar el hook con `ref` fijado a ese commit.
+- Se evitan duplicados con concurrencia y GitHub Deployments. `/health`
+  comprueba SQL y `RENDER_GIT_COMMIT`; una versión antigua con HTTP 200 no
+  confirma el despliegue nuevo. Los fallos abren una incidencia de prioridad alta.
+- **Estado:** revisión de Juan María sobre `695398a`; marker de integración
+  corregido en `fe20a51`, con CI completo en verde. Integración en `trunk`
+  el 03/12/2026, conservando el rebranding de #25 y los cambios de #37.
+  Pendiente la entrega 0.2.0 a `main` para validar el despliegue real. Véase la
+  [guía de despliegue continuo](../despliegue-continuo.md).
+
+### 02/12/2026 — Correcciones de la revisión de Render (#8)
+
+- Se retiran el host y puerto del documento público de evidencias.
+- Manuel confirma el despliegue Live de `main` en `9ba167f`, Auto-Deploy Off
+  y Health Check Path `/` guardados y que su compañero guardó el secreto del
+  deploy hook para #9. No se publica su valor.
+- `SELECT VERSION()` autenticado informa 11.6.2, distinto del acuerdo de
+  #51. El seguimiento TLS y esa diferencia se registran en
+  [#52](https://github.com/jjuanx/FutbolHub/issues/52), sin cambiar producción.
+- Corrección de la revisión de Alejandro del 01/12/2026 registrada en la
+  issue. CI completo verde de `18597ed` e integración publicada en `trunk`
+  el 03/12/2026 (`4171cb5`, actualizada en `8066ba4`). Detalles en la
+  [evidencia de Render](../evidencias/render-2026-11-30.md).
+
+### 29/11/2026 — Propuesta de versionado de Fakenodo (#28)
+
+- **Propuesta de Manuel:** separar edición pendiente de metadatos y nuevas
+  versiones de archivos. Publicar metadatos conserva el DOI; publicar archivos
+  distintos crea un DOI por registro, agrupado mediante `conceptrecid` y
+  `conceptdoi`. Los archivos de las versiones anteriores no se sobrescriben.
+- **Compatibilidad:** actualización automática del SQLite de #27 y un único
+  borrador por concepto. No se cambia MariaDB ni la configuración de producción.
+- **Estado:** aprobada por Alejandro el 01/12/2026 e integrada en `trunk`
+  el 02/12/2026, con 530 pruebas locales y CI completo en verde en `984e454`.
+  Se documentan las observaciones
+  no bloqueantes sobre limpieza del almacén y `latest_draft`. Véase
+  [el contrato y las pruebas](../fakenodo-versiones.md).
+
+### 29/11/2026 — Almacenamiento local de Fakenodo (#27)
+
+- **Propuesta de Manuel:** almacenar depósitos y bytes de archivos en SQLite
+  bajo `uploads/fakenodo/`, sin dependencias adicionales ni cambios en MariaDB.
+  Permite conservar los datos al reiniciar el contenedor de desarrollo y
+  aislar las pruebas con archivos temporales. Los DOIs son ficticios.
+- **Alcance:** feature solo de desarrollo/pruebas, sin autenticación ni
+  registro externo de DOIs. Versionado y conexión del hub quedan en #28/#29.
+- **Revisión:** aprobada por Juan María en la
+  [issue #27](https://github.com/jjuanx/FutbolHub/issues/27#issuecomment-7275918566).
+  Rama actualizada con `trunk`, incluidas #15, #23 y #51; se añade la prueba
+  de la ruta SQLite por defecto indicada en la revisión. CI completo en verde
+  en `cc7f5d7`; integrada en `trunk` el 30/11/2026. Detalles en la
+  [documentación de la API](../fakenodo-api.md).
+
+### 29/11/2026 — Propuesta de implementación de Fakenodo (#26)
+
+- **Propuesta de Manuel:** implementar Fakenodo como feature de Flask solo en
+  `features_dev`, reutilizando Docker y las pruebas del proyecto sin un
+  contenedor adicional. La API vive bajo `/fakenodo`; el esqueleto expone
+  `/fakenodo/health`. Los endpoints de depósitos se desarrollan en la #27.
+- **Estado:** arranque en Docker y endpoint por nginx verificados el
+  29/11/2026; prueba de integración y estilo correctos. Revisión aprobada por
+  Juan María y CI de la rama en verde, según su
+  [comentario en la #26](https://github.com/jjuanx/FutbolHub/issues/26#issuecomment-7258031139).
+  Integrado en `trunk` el 29/11/2026. Véase la
+  [guía y evidencia de Fakenodo](../fakenodo.md).
+
 Esta página recoge de forma cronológica todas las decisiones técnicas, arquitectónicas y organizativas adoptadas por el equipo junto con su justificación (Acta Fundacional, sección 4).
 
 ---
@@ -7,6 +88,7 @@ Esta página recoge de forma cronológica todas las decisiones técnicas, arquit
 ### 08/11/2026 — Definición del dominio: datasets CSV de resultados de fútbol (WI-newdataset)
 - **Decisión:** Sustituir los modelos de características UVL de UVLHub por **datasets CSV de resultados de partidos de fútbol** (`jornada,fecha,local,visitante,goles_local,goles_visitante` en UTF-8), añadiendo metadatos específicos del dominio (competición, país, temporada, número de equipos y fuente), validación por fila y motivo, cálculo automático de clasificación y estadísticas por equipo, exportación a JSON y filtros en Explore.
 - **Motivo:** Permite conservar toda la arquitectura del hub (subida, validación, exploración, publicación con DOI y descarga) aplicándola a un dominio rico en reglas de negocio verificables con particiones de equivalencia y valores límite (goles negativos, fechas límite de temporada, equipos duplicados en una misma jornada).
+- **Corregida el 27/11/2026:** UVL no se sustituye, se mantiene como tipo de dataset junto al de fútbol (ver la decisión del 27/11/2026, #15).
 
 ---
 
@@ -37,6 +119,7 @@ Esta página recoge de forma cronológica todas las decisiones técnicas, arquit
 ### 08/11/2026 — Plataforma de despliegue continuo: Render + MariaDB en filess.io
 - **Decisión:** Desplegar la versión de producción en **Render** usando `docker/images/Dockerfile.render` y una base de datos MariaDB 12 externa en **filess.io**, desactivando el *auto-deploy* de Render para desplegar únicamente desde GitHub Actions (`CD_render.yml`) cuando los tres workflows de CI (`CI_commits.yml`, `CI_lint.yml`, `CI_pytest.yml`) terminen en verde sobre `main`.
 - **Motivo:** Render no requiere mantener un servidor propio, ofrece un plan gratuito suficiente para el proyecto y el repositorio ya cuenta con `Dockerfile.render` preparado. Condicionar el deploy hook al CI garantiza que nunca se publique en producción código que no haya superado las pruebas.
+- **Corregida (29/11/2026):** la base de datos es MariaDB 10.7.4 y no la 12, porque filess.io no ofrece la 12. Ver [MariaDB 10.7.4 en lugar de MariaDB 12](#29112026--mariadb-1074-en-lugar-de-mariadb-12-corrige-el-acta-8) (D-10, issue #51).
 
 ---
 
@@ -52,3 +135,37 @@ Esta página recoge de forma cronológica todas las decisiones técnicas, arquit
 ### 21/11/2026 — Retirada del despliegue heredado del fork
 - **Decisión:** Eliminar los workflows heredados `CD_webhook.yml` y `CD_dockerhub.yml` y retirar la feature `webhook` de `features_prod` en `pyproject.toml` (manteniéndola en `features_dev` para conservar sus pruebas en desarrollo y CI).
 - **Motivo:** La sección 8 del Acta Fundacional establece Render como plataforma de producción; retirar los flujos heredados evita ejecuciones fallidas hacia servidores propios o Docker Hub ajenos al despliegue acordado (ver registro detallado en [`docs/decisiones/2026-11-21-despliegue-render.md`](https://github.com/jjuanx/FutbolHub/blob/trunk/docs/decisiones/2026-11-21-despliegue-render.md), issue #7).
+
+---
+
+### 22/11/2026 — Entrega 0.1.0
+- **Decisión:** Llevar `trunk` a `main` (94fe910), etiquetar `0.1.0` y publicar la [release 0.1.0](https://github.com/jjuanx/FutbolHub/releases/tag/0.1.0) para el seguimiento del 23 de noviembre. Incluye #1, #2, #3, #4, #5, #6, #7, #47 y #17 (esta última del hito 0.2.0, ya terminada). CI de `main` en verde (Commits, Lint y Pytest).
+- **Quién:** la hace el PM porque Alejandro, responsable de la #11, no podía hacerla ese día. Por el mismo motivo de plazo, el PM integró en `trunk` las issues #3, #6 y #47 tras su visto bueno, en lugar de sus autores; consta en cada issue.
+- **Pendiente:** comprobar en `main` que una issue cerrada sin revisión aprobada se reabre (#47), y el despliegue continuo en Render (#8, #9) para la entrega 0.2.0.
+
+---
+
+### 27/11/2026 — Decisiones de dominio con el tutor (#15)
+- **UVL se mantiene como tipo de dataset.** FutbolHub tendrá dos tipos: UVL, tal como funciona hoy, y resultados de fútbol (CSV). Corrige la decisión del 08/11/2026, que hablaba de sustituir UVL.
+  - **Motivo:** el WI-newdataset (#178) pide que UVL siga funcionando como uno de los tipos, y el tutor lo confirmó por correo el 27/11/2026: «hay que mantener los modelos UVL como uno de los tipos, además de añadir vuestro nuevo tipo de datos de fútbol».
+- **#195 (versionado menor) sigue en el reparto y se intenta completo**, aunque en uvlhub figure como dificultad *high* y en el acta como M. Si hace falta, se puede recortar algún aspecto para dejarlo en *medium*, registrándolo aquí con su motivo.
+  - **Motivo:** el tutor indicó que no hace falta cambiar de WI y animó a intentarlo tal como está. Juan María sigue como responsable de #37, #38 y #39.
+- **Cada dataset (una temporada) admite uno o varios CSV** con el mismo formato (`jornada,fecha,local,visitante,goles_local,goles_visitante`), sin imponer un fichero por jornada. Se valida cada fichero y también el conjunto del dataset (partidos duplicados y equipo dos veces en la misma jornada entre ficheros). Los metadatos van en el dataset, no en cada fichero.
+  - **Motivo:** la jornada ya va en cada fila, así que el reparto entre ficheros no aporta información. Así se evitan los ~38 subformularios de metadatos que pediría un fichero por jornada, y #182 (ZIP/GitHub), #196 (nueva versión) y #19 (clasificación) siguen funcionando igual. El tutor no puso pegas. Se adopta salvo que alguien se oponga en la #15 antes del 29/11/2026 (análisis completo en la #15).
+- **Impacto:** #16 (base común con los dos tipos, sin retirar UVL), #18 (elegir tipo al subir; en fútbol, un formulario de metadatos por dataset y validación entre ficheros reutilizando el validador de #17) y #23 (los ejemplos de fútbol se añaden, `uvl_examples/` se queda).
+
+---
+
+### 29/11/2026 — MariaDB 10.7.4 en lugar de MariaDB 12 (corrige el acta, §8)
+- **Decisión:** Usar **MariaDB 10.7.4** en Docker, CI, los compose de producción y la base de datos de filess.io, en lugar de la 12 que fija el acta. Vagrant se queda en la 10.11 que instala Ubuntu 24.04, como excepción.
+- **Motivo:** filess.io no permite crear la base de datos con MariaDB 12; la versión que ofrece es la 10.7.4. Se cambian todos los entornos, y no solo producción, para que el CI pruebe contra la misma versión que se despliega. Vagrant ya no usaba la 12 y no participa en el CI ni en el despliegue.
+- **Consecuencia:** el cliente `mariadb` 11.8 de las imágenes de la app exige TLS y el servidor 10.7.4 no lo ofrece, lo que rompía `wait-for-db.sh`, `init-testing-db.sh`, los entrypoints y `rosemary db:console` (el CI no lo detectaba porque la app usa PyMySQL). Se resuelve con `docker/mariadb/client.cnf` (`skip-ssl`). No empeora la seguridad, porque la app ya conecta sin TLS.
+- **Riesgos asumidos:** la 10.7 no tiene soporte desde febrero de 2023, y la conexión con filess.io sigue sin cifrar, como antes de este cambio. Ver registro detallado en [`docs/decisiones/2026-11-29-mariadb-10-7-4.md`](https://github.com/jjuanx/FutbolHub/blob/trunk/docs/decisiones/2026-11-29-mariadb-10-7-4.md), issue #51.
+
+---
+
+### 29/11/2026 — Cambios solicitados en una revisión: se corrigen sin otra revisión (#50)
+- **Decisión:** cuando una revisión termina en **❌ Cambios solicitados**, el responsable corrige en la misma rama y responde en la issue con un comentario **`## Cambios aplicados`** que contesta cada punto y cita el commit. Con eso la issue se puede integrar en `trunk` y cerrar **sin otra revisión** de lo ya comentado. Si la corrección cambia algo que el revisor no había visto, se pide una revisión nueva. La tomó el PM el 27/11/2026, a raíz de #16, y se registra al adaptar el proceso.
+- **Motivo:** la segunda revisión solo confirmaba que se había hecho lo que el revisor ya había pedido por escrito, y retrasaba la integración hasta 48 h más. Mientras, la rama se aleja de `trunk` y las tareas que dependen de ella esperan. La trazabilidad no se pierde: la petición y la respuesta, con su commit, quedan en la issue.
+- **Cómo se aplica:** CONTRIBUTING (secciones 1, 6, 9 y 10) y `CI_issue_closed.yml`. El workflow acepta como última revisión un «❌ Cambios solicitados» si después hay un comentario `## Cambios aplicados` del responsable de la tabla *Seguimiento* que cite un commit existente del repositorio. Las reglas están en `.github/scripts/review-check.js`, con pruebas que ejecuta `CI_scripts.yml`.
+- **Aprobación y corrección del acta:** la regla la hablaron el PM y el equipo, y el PM la confirma el 02/12/2026. Corrige la §7.4 del acta fundacional, que pedía integrar «con el visto bueno» del revisor. La §9 del acta pide aprobar las modificaciones en reunión; se registra aquí para que quede constancia.

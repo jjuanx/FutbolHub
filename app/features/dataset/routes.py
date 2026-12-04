@@ -3,6 +3,7 @@ import uuid
 
 from flask import (
     abort,
+    flash,
     jsonify,
     make_response,
     redirect,
@@ -14,7 +15,7 @@ from flask import (
 from flask_login import current_user, login_required
 
 from app.features.dataset import dataset_bp
-from app.features.dataset.forms import DataSetForm
+from app.features.dataset.forms import DataSetForm, EditDataSetForm, FootballDataSetForm
 from app.features.dataset.services import (
     DataSetService,
     DOIMappingService,
@@ -41,6 +42,17 @@ def create_dataset():
 @dataset_bp.route("/dataset/upload", methods=["POST"])
 @login_required
 def upload_dataset():
+    if request.form.get("dataset_type") == "football":
+        form = FootballDataSetForm()
+        if not form.validate_on_submit():
+            return jsonify({"message": form.errors}), 400
+
+        result = dataset_service.upload_football_dataset(form=form, current_user=current_user)
+        payload = {"message": result["message"]}
+        if "errors" in result:
+            payload["errors"] = result["errors"]
+        return jsonify(payload), result["code"]
+
     form = DataSetForm()
     if not form.validate_on_submit():
         return jsonify({"message": form.errors}), 400
@@ -59,13 +71,43 @@ def list_dataset():
     )
 
 
+@dataset_bp.route("/dataset/<int:dataset_id>/edit", methods=["GET", "POST"])
+@login_required
+def edit_dataset(dataset_id):
+    dataset = dataset_service.get_any_dataset(dataset_id)
+    if not dataset:
+        abort(404)
+    if dataset.user_id != current_user.id:
+        abort(403)
+
+    form = EditDataSetForm() if request.method == "POST" else EditDataSetForm.from_dataset(dataset)
+    if request.method == "POST" and form.validate_on_submit():
+        result = dataset_service.update_metadata(dataset, form.get_changes(), current_user)
+        if result["code"] == 200:
+            flash("Dataset metadata updated.", "success")
+            return redirect(url_for("dataset.list_dataset"))
+        form.title.errors.append(result["message"])
+        # The status of the service: 400 for invalid values, 502 when the deposition cannot be updated.
+        return render_template("dataset/edit_dataset.html", form=form, dataset=dataset), result["code"]
+    status = 400 if request.method == "POST" else 200
+    return render_template("dataset/edit_dataset.html", form=form, dataset=dataset), status
+
+
 @dataset_bp.route("/dataset/file/upload", methods=["POST"])
 @login_required
 def upload():
-    result = dataset_service.save_temp_uvl(request.files.get("file"), current_user)
+    file = request.files.get("file")
+    filename = ((file.filename or "") if file else "").lower()
+    if filename.endswith(".csv"):
+        result = dataset_service.save_temp_csv(file, current_user)
+    elif filename.endswith(".zip"):
+        result = dataset_service.save_temp_zip(file, current_user)
+    else:
+        result = dataset_service.save_temp_uvl(file, current_user)
     payload = {"message": result["message"]}
-    if "filename" in result:
-        payload["filename"] = result["filename"]
+    for key in ("filename", "filenames", "skipped", "errors"):
+        if key in result:
+            payload[key] = result[key]
     return jsonify(payload), result["code"]
 
 

@@ -498,4 +498,123 @@ def validate_results_csv(
         season_start=season_start,
         season_end=season_end,
     )
-    return validator.validate(source)
+    try:
+        return validator.validate(source)
+    except csv.Error as exc:
+        # Un campo mayor que el límite del módulo csv (128 KB) o un byte nulo: el fichero no es un CSV de resultados.
+        result = CSVValidationResult(is_valid=True)
+        result.add_error(row=1, message=f"El fichero no se puede leer como CSV: {exc}.")
+        return result
+
+
+@dataclass
+class DatasetCSVError:
+    """Error de validación de un dataset, identificado por fichero y fila."""
+
+    filename: str
+    row: int
+    message: str
+    column: str | None = None
+
+    def __str__(self) -> str:
+        where = f"fila {self.row}" if not self.column else f"fila {self.row}, columna '{self.column}'"
+        return f"{self.filename}, {where}: {self.message}"
+
+    def to_dict(self) -> dict:
+        return {"file": self.filename, "row": self.row, "column": self.column, "message": self.message}
+
+
+@dataclass
+class DatasetCSVValidation:
+    """Resultado de validar todos los ficheros CSV de un mismo dataset de fútbol."""
+
+    is_valid: bool = True
+    errors: list[DatasetCSVError] = field(default_factory=list)
+    files: dict[str, CSVValidationResult] = field(default_factory=dict)
+    matches: list[MatchRecord] = field(default_factory=list)
+    teams: list[str] = field(default_factory=list)
+    jornadas: list[int] = field(default_factory=list)
+
+    def __bool__(self) -> bool:
+        return self.is_valid
+
+    def add_error(self, filename: str, row: int, message: str, column: str | None = None) -> None:
+        self.errors.append(DatasetCSVError(filename=filename, row=row, message=message, column=column))
+        self.is_valid = False
+
+    def to_dict(self) -> dict:
+        return {
+            "valid": self.is_valid,
+            "errors": [error.to_dict() for error in self.errors],
+            "matches": len(self.matches),
+            "teams": len(self.teams),
+        }
+
+
+def validate_results_files(
+    files: list[tuple[str, Union[str, bytes, Path, TextIO, BinaryIO]]],
+    season: str | None = None,
+) -> DatasetCSVValidation:
+    """Valida los ficheros CSV de un dataset como un conjunto (#18).
+
+    ``files`` es una lista de ``(nombre, fuente)``. Cada fichero se valida por separado con
+    ``validate_results_csv`` y después se comprueba lo que solo se ve mirándolos todos:
+
+    - un partido (local y visitante) no puede repetirse en dos ficheros;
+    - un equipo no puede jugar dos veces en la misma jornada en ficheros distintos.
+
+    Todos los errores indican el fichero y la fila.
+    """
+    result = DatasetCSVValidation()
+    if not files:
+        result.add_error("(sin ficheros)", 1, "Debes subir al menos un fichero CSV.")
+        return result
+
+    seen_names: set[str] = set()
+    matches_seen: dict[tuple[str, str], tuple[str, int]] = {}
+    teams_in_jornada: dict[int, dict[str, tuple[str, int]]] = {}
+    teams: dict[str, str] = {}
+
+    for filename, source in files:
+        if filename in seen_names:
+            result.add_error(filename, 1, "Hay dos ficheros con el mismo nombre.")
+            continue
+        seen_names.add(filename)
+
+        file_result = validate_results_csv(source, season=season)
+        result.files[filename] = file_result
+        for error in file_result.detailed_errors:
+            result.add_error(filename, error.row, error.message, error.column)
+
+        for match in file_result.matches:
+            match_key = (match.local.casefold(), match.visitante.casefold())
+            if match_key in matches_seen and matches_seen[match_key][0] != filename:
+                other_file, other_row = matches_seen[match_key]
+                result.add_error(
+                    filename,
+                    match.row,
+                    f"Partido duplicado: '{match.local}' vs '{match.visitante}' ya se jugó en "
+                    f"{other_file}, fila {other_row}.",
+                )
+                continue
+            matches_seen.setdefault(match_key, (filename, match.row))
+
+            jornada_teams = teams_in_jornada.setdefault(match.jornada, {})
+            for team in (match.local, match.visitante):
+                team_key = team.casefold()
+                previous = jornada_teams.get(team_key)
+                if previous is not None and previous[0] != filename:
+                    result.add_error(
+                        filename,
+                        match.row,
+                        f"El equipo '{team}' juega más de una vez en la jornada {match.jornada} "
+                        f"(visto previamente en {previous[0]}, fila {previous[1]}).",
+                    )
+                else:
+                    jornada_teams.setdefault(team_key, (filename, match.row))
+                teams.setdefault(team_key, team)
+            result.matches.append(match)
+
+    result.teams = sorted(teams.values(), key=str.casefold)
+    result.jornadas = sorted(teams_in_jornada)
+    return result
