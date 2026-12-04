@@ -30,10 +30,8 @@ env_file_path = File.expand_path("../../.env", __FILE__)
 puts "Loading .env file from: #{env_file_path}"
 loaded_env_vars = load_env(env_file_path)
 
-# Print only the variables that were loaded from the .env file
-loaded_env_vars.each do |key, value|
-  puts "#{key}: #{value}"
-end
+# Report only the count: the values include database passwords and application secrets.
+puts "Loaded #{loaded_env_vars.length} environment variables (values hidden)"
 
 
 Vagrant.configure("2") do |config|
