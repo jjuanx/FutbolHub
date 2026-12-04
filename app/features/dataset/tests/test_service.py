@@ -1,5 +1,6 @@
 """Service-level tests for dataset — orchestration on top of a real database."""
 
+import logging
 import os
 import shutil
 from datetime import datetime, timezone
@@ -994,3 +995,21 @@ def test_save_temp_zip_rejects_an_uploaded_archive_over_the_size_limit(test_app,
 
         assert (result["status"], result["code"]) == ("error", 400)
         assert "too large" in result["message"]
+
+
+def test_a_transport_error_never_writes_the_access_token_in_the_logs(test_app, clean_database, monkeypatch, caplog):
+    sentinel = "sentinel-token-38-do-not-log"
+    monkeypatch.setenv("ZENODO_ACCESS_TOKEN", sentinel)
+    # Port 9 on loopback is closed: requests fails with an error whose text includes the URL and its token.
+    monkeypatch.setenv("ZENODO_API_URL", "http://127.0.0.1:9/api/deposit/depositions")
+    caplog.set_level(logging.DEBUG)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Draft", doi="10.1234/draft", deposition_id=7)
+
+        result = DataSetService().update_metadata(dataset, {"title": "Changed"}, owner)
+
+        assert result["code"] == 502
+        assert DSMetaData.query.one().title == "Draft"
+    assert "could not be updated" in caplog.text
+    assert sentinel not in caplog.text

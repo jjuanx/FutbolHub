@@ -287,8 +287,10 @@ class DataSetService(BaseService):
         try:
             ZenodoService().update_deposition_metadata(dataset.ds_meta_data.deposition_id, dataset)
         except Exception as exc:
-            logger.exception("Exception while updating the deposition of dataset %s: %s", dataset.id, exc)
-            raise ZenodoUpdateError() from exc
+            # Only the type of the error: a transport error can carry the request URL, and the client
+            # sends the access token as a URL parameter, so neither its text nor its traceback is logged.
+            logger.error("The deposition of dataset %s could not be updated (%s)", dataset.id, type(exc).__name__)
+            raise ZenodoUpdateError() from None
         dataset.ds_meta_data.bump_minor_version()
 
     def save_temp_uvl(self, file, current_user) -> dict:
