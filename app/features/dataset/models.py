@@ -351,6 +351,32 @@ def _check_football_required_fields(mapper, connection, target):
         raise ValueError(f"Missing metadata for a football dataset: {', '.join(missing)}")
 
 
+class MetadataChange(db.Model):
+    """One field changed in one edit of a dataset's metadata (#39).
+
+    An edit that changes several fields leaves one row per field, all with the same ``changed_at``.
+    Values are stored as text: ``None`` is a field that was empty before or is empty now.
+    """
+
+    id = db.Column(db.Integer, primary_key=True)
+    data_set_id = db.Column(db.Integer, db.ForeignKey("data_set.id"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    changed_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    field = db.Column(db.String(60), nullable=False)
+    old_value = db.Column(db.Text)
+    new_value = db.Column(db.Text)
+
+    data_set = db.relationship(
+        "BaseDataset", backref=db.backref("metadata_changes", cascade="all, delete-orphan", lazy=True)
+    )
+    user = db.relationship("User")
+
+    def author_name(self):
+        """Who made the change, as the page shows it: the name of their profile, never their email."""
+        profile = self.user.profile
+        return f"{profile.name} {profile.surname}" if profile else "Owner"
+
+
 class DSDownloadRecord(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)

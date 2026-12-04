@@ -92,7 +92,15 @@ evidencias de esta tarea antes de solicitar revisión.
   automática de una imagen de aplicación.
 - Búsqueda de referencias ejecutables indicada arriba: sin resultados.
 - Black, isort y flake8 correctos en `app` y `rosemary`; 51 tests de scripts
-  correctos. La ejecución completa de Python se registra al terminar.
+  correctos. La validación inicial completa de Python terminó con 613 pruebas
+  correctas (incluyendo `tests/`).
+
+Actualización con `trunk` (`c869d5a`): se conservan #29/#38/#39. Otras 13
+pruebas HTTP de public pasan y se vuelve a construir la imagen de Render
+(id `6422a0c4a517`). En la base local ya existente se aplica `003 → 004`,
+arranca en producción y se comprueban de nuevo portada/salud 200 y ruta
+retirada 404. La revisión de Alejandro y el CI de esta actualización siguen
+siendo requisitos antes de integrar.
 
 La instancia de comprobación se ha detenido. Ninguna de estas operaciones
 despliega en el servicio remoto ni requiere credenciales de producción.
