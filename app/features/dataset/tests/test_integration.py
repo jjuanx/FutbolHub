@@ -613,3 +613,43 @@ def test_temp_zip_upload_rejects_a_zip_slip_archive(test_client, monkeypatch, tm
     assert response.status_code == 400
     assert "unsafe path" in response.get_json()["message"]
     assert not (tmp_path.parent / "evil.csv").exists()
+
+
+def test_the_dataset_page_shows_the_history_of_edits_with_old_and_new_values(test_client):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Before", doi="10.1234/history").id
+
+    test_client.post(f"/dataset/{dataset_id}/edit", data=EDIT_FORM, follow_redirects=False)
+    body = test_client.get("/doi/10.1234/history/").get_data(as_text=True)
+
+    assert 'id="metadata-history"' in body
+    assert "Olivia Owner" in body
+    assert "owner@example.com" not in body
+    assert "<td>title</td>" in body
+    assert "<td>Before</td>" in body
+    assert "<td>Edited title</td>" in body
+
+
+def test_the_dataset_page_has_no_history_when_nothing_was_edited(test_client):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        _make_dataset(user_id, title="Untouched", doi="10.1234/untouched")
+
+    body = test_client.get("/doi/10.1234/untouched/").get_data(as_text=True)
+
+    assert "Untouched" in body
+    assert "metadata-history" not in body
+
+
+def test_the_history_escapes_what_the_owner_wrote(test_client):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Before", doi="10.1234/escape").id
+
+    form = {**EDIT_FORM, "title": "<script>alert(1)</script>"}
+    test_client.post(f"/dataset/{dataset_id}/edit", data=form, follow_redirects=False)
+    body = test_client.get("/doi/10.1234/escape/").get_data(as_text=True)
+
+    assert "<script>alert(1)</script>" not in body
+    assert "&lt;script&gt;" in body

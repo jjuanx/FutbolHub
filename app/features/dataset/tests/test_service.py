@@ -19,6 +19,7 @@ from app.features.dataset.models import (
     DSMetaData,
     DSViewRecord,
     FootballDataSet,
+    MetadataChange,
     PublicationType,
 )
 from app.features.dataset.repositories import AuthorRepository, DataSetRepository, DSMetaDataRepository
@@ -914,3 +915,114 @@ def test_save_temp_zip_rejects_an_uploaded_archive_over_the_size_limit(test_app,
 
         assert (result["status"], result["code"]) == ("error", 400)
         assert "too large" in result["message"]
+
+
+def test_an_edit_logs_each_changed_field_with_who_when_and_the_old_and_new_values(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Draft")
+
+        DataSetService().update_metadata(
+            dataset, {"title": "Final", "tags": "one,two", "description": dataset.ds_meta_data.description}, owner
+        )
+
+        log = {change.field: change for change in MetadataChange.query.all()}
+        assert set(log) == {"title", "tags"}
+        assert (log["title"].old_value, log["title"].new_value) == ("Draft", "Final")
+        assert (log["tags"].old_value, log["tags"].new_value) == ("tag1,tag2", "one,two")
+        assert {change.user_id for change in log.values()} == {owner.id}
+        assert {change.data_set_id for change in log.values()} == {dataset.id}
+        assert log["title"].changed_at == log["tags"].changed_at
+
+
+def test_a_field_that_was_empty_is_logged_with_no_old_value_and_one_that_is_cleared_with_no_new_value(
+    test_app, clean_database
+):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner)
+
+        DataSetService().update_metadata(dataset, {"publication_doi": "https://doi.org/10.5555/paper"}, owner)
+        DataSetService().update_metadata(dataset, {"publication_doi": "", "tags": ""}, owner)
+
+        doi_log = MetadataChange.query.filter_by(field="publication_doi").order_by(MetadataChange.id).all()
+        assert [(c.old_value, c.new_value) for c in doi_log] == [
+            (None, "https://doi.org/10.5555/paper"),
+            ("https://doi.org/10.5555/paper", None),
+        ]
+        assert MetadataChange.query.filter_by(field="tags").one().new_value is None
+
+
+def test_two_edits_leave_two_separate_entries_in_order(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="One")
+
+        DataSetService().update_metadata(dataset, {"title": "Two"}, owner)
+        DataSetService().update_metadata(dataset, {"title": "Three"}, owner)
+
+        log = MetadataChange.query.order_by(MetadataChange.id).all()
+        assert [(c.old_value, c.new_value) for c in log] == [("One", "Two"), ("Two", "Three")]
+        assert [c.field for c in dataset.metadata_changes] == ["title", "title"]
+
+
+def test_an_edit_that_changes_nothing_logs_nothing(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Same")
+
+        result = DataSetService().update_metadata(dataset, {"title": "Same", "tags": " tag1,tag2 "}, owner)
+
+        assert result["changes"] == {}
+        assert MetadataChange.query.count() == 0
+
+
+def test_an_edit_that_is_rejected_or_fails_logs_nothing(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        other = _make_user("other@example.com")
+        dataset = _make_dataset(owner, title="Draft")
+        service = DataSetService()
+
+        assert service.update_metadata(dataset, {"title": "Stolen"}, other)["code"] == 403
+        with patch.object(service.repository.session, "commit", side_effect=Exception("boom")):
+            assert service.update_metadata(dataset, {"title": "Changed"}, owner)["code"] == 500
+
+        assert MetadataChange.query.count() == 0
+        assert DSMetaData.query.one().title == "Draft"
+
+
+def test_the_football_fields_are_logged_too(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_football_dataset(owner)
+
+        DataSetService().update_metadata(dataset, {"competition": "Segunda", "country": "Portugal"}, owner)
+
+        log = {c.field: (c.old_value, c.new_value) for c in MetadataChange.query.all()}
+        assert set(log) == {"competition", "country"}
+        assert log["country"][1] == "Portugal"
+
+
+def test_the_change_log_names_the_profile_of_the_author_and_never_their_email(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Draft")
+        DataSetService().update_metadata(dataset, {"title": "Final"}, owner)
+
+        change = MetadataChange.query.one()
+
+        assert change.author_name() == "Owner"
+        assert "owner@example.com" not in change.author_name()
+
+
+def test_deleting_a_dataset_deletes_its_change_log(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Draft")
+        DataSetService().update_metadata(dataset, {"title": "Final"}, owner)
+
+        db.session.delete(dataset)
+        db.session.commit()
+
+        assert MetadataChange.query.count() == 0
