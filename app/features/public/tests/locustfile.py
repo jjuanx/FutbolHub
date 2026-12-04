@@ -8,7 +8,7 @@ class PublicIndexBehavior(TaskSet):
     The public feature exposes a single endpoint, so a single task is all there
     is to load. It is however the heaviest page of the application: rendering it
     aggregates the latest synchronized datasets plus six independent counters
-    (dataset count, feature model count, downloads and views for both).
+    (dataset count, file count, downloads and views for both).
     """
 
     @task

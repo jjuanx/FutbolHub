@@ -27,6 +27,16 @@
         </a>
     </div>
 
+    {% if current_user.is_authenticated and current_user.id == dataset.user_id %}
+    <div class="col-6 text-end">
+        <a href="{{ url_for('dataset.edit_dataset', dataset_id=dataset.id) }}" class="btn btn-outline-secondary btn-sm"
+           id="edit_dataset" style="border-radius: 5px;">
+            <i data-feather="edit-2" class="center-button-icon"></i>
+            Edit metadata
+        </a>
+    </div>
+    {% endif %}
+
 </div>
 
 <div class="row">
@@ -345,7 +355,7 @@
     <div class="modal-dialog modal-lg" style="height: 80vh; display: flex; align-items: center;">
         <div class="modal-content" style="height: 80vh;">
             <div class="modal-header" style="display: flex; justify-content: space-between; align-items: center;">
-                <h5 class="modal-title" id="fileViewerModalLabel">Feature model view</h5>
+                <h5 class="modal-title" id="fileViewerModalLabel">File view</h5>
                 <div>
                     <a href="#" class="btn btn-outline-primary btn-sm" id="downloadButton"
                         style="margin-right: 5px; margin-bottom: 5px; border-radius: 5px;">

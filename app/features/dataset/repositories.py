@@ -78,26 +78,32 @@ class DataSetRepository(BaseRepository):
     def __init__(self):
         super().__init__(DataSet)
 
-    def get_synchronized(self, current_user_id: int) -> DataSet:
+    # The datasets of a user, of every type: the model is ``DataSet`` (UVL), whose queries would hide the
+    # football datasets that share the ``data_set`` table (#18).
+    def get_synchronized(self, current_user_id: int) -> list[BaseDataset]:
         return (
-            self.model.query.join(DSMetaData)
-            .filter(DataSet.user_id == current_user_id, DSMetaData.dataset_doi.isnot(None))
-            .order_by(self.model.created_at.desc())
+            BaseDataset.query.join(DSMetaData)
+            .filter(BaseDataset.user_id == current_user_id, DSMetaData.dataset_doi.isnot(None))
+            .order_by(BaseDataset.created_at.desc())
             .all()
         )
 
-    def get_unsynchronized(self, current_user_id: int) -> DataSet:
+    def get_unsynchronized(self, current_user_id: int) -> list[BaseDataset]:
         return (
-            self.model.query.join(DSMetaData)
-            .filter(DataSet.user_id == current_user_id, DSMetaData.dataset_doi.is_(None))
-            .order_by(self.model.created_at.desc())
+            BaseDataset.query.join(DSMetaData)
+            .filter(BaseDataset.user_id == current_user_id, DSMetaData.dataset_doi.is_(None))
+            .order_by(BaseDataset.created_at.desc())
             .all()
         )
 
-    def get_unsynchronized_dataset(self, current_user_id: int, dataset_id: int) -> DataSet:
+    def get_unsynchronized_dataset(self, current_user_id: int, dataset_id: int) -> Optional[BaseDataset]:
         return (
-            self.model.query.join(DSMetaData)
-            .filter(DataSet.user_id == current_user_id, DataSet.id == dataset_id, DSMetaData.dataset_doi.is_(None))
+            BaseDataset.query.join(DSMetaData)
+            .filter(
+                BaseDataset.user_id == current_user_id,
+                BaseDataset.id == dataset_id,
+                DSMetaData.dataset_doi.is_(None),
+            )
             .first()
         )
 
