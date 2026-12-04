@@ -5,6 +5,7 @@ file endpoints) as well as the ``/api/v1/datasets`` REST resource.
 """
 
 import io
+import zipfile
 from datetime import datetime, timezone
 
 import pytest
@@ -267,3 +268,384 @@ def test_api_returns_a_single_dataset_or_404(test_client):
     missing = test_client.get(f"/api/v1/datasets/{dataset_id + 999}")
     assert missing.status_code == 404
     assert missing.get_json()["message"] == "DataSet not found"
+
+
+# --------------------------------------------------------------------------
+# Edit metadata (#37)
+# --------------------------------------------------------------------------
+
+EDIT_FORM = {
+    "title": "Edited title",
+    "desc": "Edited description",
+    "publication_type": "thesis",
+    "publication_doi": "",
+    "tags": "edited",
+}
+
+
+def test_edit_page_redirects_anonymous_visitors_to_login(test_client):
+    response = test_client.get("/dataset/1/edit", follow_redirects=False)
+
+    assert response.status_code == 302
+    assert "/login" in response.headers["Location"]
+
+
+def test_edit_page_shows_the_current_metadata_to_the_owner(test_client):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Editable dataset", doi="10.1234/editable").id
+
+    response = test_client.get(f"/dataset/{dataset_id}/edit")
+    body = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert "Editable dataset" in body
+    assert "Description for Editable dataset" in body
+
+
+def test_edit_page_404s_for_an_unknown_dataset(test_client):
+    _signup(test_client)
+
+    assert test_client.get("/dataset/9999/edit").status_code == 404
+
+
+def test_owner_can_edit_the_metadata_and_keeps_the_doi(test_client):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Before", doi="10.1234/before").id
+
+    response = test_client.post(f"/dataset/{dataset_id}/edit", data=EDIT_FORM, follow_redirects=False)
+
+    assert response.status_code == 302
+    assert "/dataset/list" in response.headers["Location"]
+    with test_client.application.app_context():
+        meta = DSMetaDataRepository().get_by_id(DataSetRepository().get_by_id(dataset_id).ds_meta_data_id)
+        assert (meta.title, meta.description, meta.tags) == ("Edited title", "Edited description", "edited")
+        assert meta.publication_type == PublicationType.THESIS
+        assert meta.dataset_doi == "10.1234/before"
+
+
+def test_edit_rejects_a_form_that_fails_validation_and_changes_nothing(test_client):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Untouched").id
+
+    response = test_client.post(f"/dataset/{dataset_id}/edit", data={**EDIT_FORM, "title": ""})
+
+    assert response.status_code == 400
+    with test_client.application.app_context():
+        meta = DSMetaDataRepository().get_by_id(DataSetRepository().get_by_id(dataset_id).ds_meta_data_id)
+        assert meta.title == "Untouched"
+
+
+def test_a_user_cannot_edit_the_dataset_of_somebody_else(test_client):
+    _signup(test_client)
+    with test_client.application.app_context():
+        other = UserRepository().create(email="other@example.com", password="secret")
+        dataset_id = _make_dataset(other.id, title="Not yours").id
+
+    assert test_client.get(f"/dataset/{dataset_id}/edit").status_code == 403
+    assert test_client.post(f"/dataset/{dataset_id}/edit", data=EDIT_FORM).status_code == 403
+    with test_client.application.app_context():
+        meta = DSMetaDataRepository().get_by_id(DataSetRepository().get_by_id(dataset_id).ds_meta_data_id)
+        assert meta.title == "Not yours"
+
+
+def test_the_dataset_page_offers_the_edit_link_only_to_the_owner(test_client):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Linked", doi="10.1234/linked").id
+
+    assert f"/dataset/{dataset_id}/edit" in test_client.get("/doi/10.1234/linked/").get_data(as_text=True)
+
+    test_client.get("/logout")
+    assert f"/dataset/{dataset_id}/edit" not in test_client.get("/doi/10.1234/linked/").get_data(as_text=True)
+
+
+@pytest.mark.parametrize(
+    "field, value, accepted",
+    [
+        ("title", "t" * 120, True),
+        ("title", "t" * 121, False),
+        ("publication_doi", "https://doi.org/" + "a" * 104, True),
+        ("publication_doi", "https://doi.org/" + "a" * 105, False),
+        ("tags", "g" * 120, True),
+        ("tags", "g" * 121, False),
+    ],
+)
+def test_edit_accepts_120_characters_and_rejects_121_in_title_doi_and_tags(test_client, field, value, accepted):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Untouched").id
+
+    response = test_client.post(f"/dataset/{dataset_id}/edit", data={**EDIT_FORM, field: value})
+
+    with test_client.application.app_context():
+        meta = DSMetaDataRepository().get_by_id(DataSetRepository().get_by_id(dataset_id).ds_meta_data_id)
+        if accepted:
+            assert response.status_code == 302
+            assert getattr(meta, field) == value
+        else:
+            assert response.status_code == 400
+            assert meta.title == "Untouched"
+            assert getattr(meta, field) != value
+
+
+def test_saving_the_edit_confirms_it_on_the_list_of_datasets(test_client):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Before").id
+
+    response = test_client.post(f"/dataset/{dataset_id}/edit", data=EDIT_FORM, follow_redirects=True)
+
+    assert response.status_code == 200
+    assert "Dataset metadata updated." in response.get_data(as_text=True)
+
+
+# --------------------------------------------------------------------------
+# Football upload (#18)
+# --------------------------------------------------------------------------
+
+CSV_HEADER = "jornada,fecha,local,visitante,goles_local,goles_visitante"
+
+
+def _post_csv(test_client, content, filename="ida.csv"):
+    return test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(content.encode("utf-8")), filename)},
+        content_type="multipart/form-data",
+    )
+
+
+def test_temp_csv_file_can_be_uploaded_and_then_deleted(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+
+    upload = _post_csv(test_client, f"{CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,1,1\n")
+    assert upload.status_code == 200
+    assert upload.get_json()["filename"] == "ida.csv"
+
+    deleted = test_client.post("/dataset/file/delete", json={"file": "ida.csv"})
+    assert deleted.status_code == 200
+
+
+def test_temp_csv_file_with_errors_is_rejected_and_lists_them(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+
+    response = _post_csv(test_client, f"{CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,x,1\n", filename="roto.csv")
+
+    assert response.status_code == 400
+    errors = response.get_json()["errors"]
+    assert errors[0]["row"] == 2
+    assert "message" in errors[0]
+
+
+def test_upload_football_dataset_rejects_a_form_that_fails_validation(test_client):
+    _signup(test_client)
+
+    response = test_client.post("/dataset/upload", data={"dataset_type": "football", "title": ""})
+
+    assert response.status_code == 400
+    errors = response.get_json()["message"]
+    for field in ("title", "competition", "country", "season", "number_of_teams", "data_source"):
+        assert field in errors
+
+
+def test_upload_football_dataset_rejects_a_missing_csv_file(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+
+    response = test_client.post(
+        "/dataset/upload",
+        data={
+            "dataset_type": "football",
+            "title": "LaLiga 2024-25",
+            "desc": "Resultados",
+            "competition": "LaLiga",
+            "country": "España",
+            "season": "2024-25",
+            "number_of_teams": "20",
+            "data_source": "openfootball",
+            "results_files-0-filename": "no-existe.csv",
+        },
+    )
+
+    assert response.status_code == 400
+    assert "no longer exist" in response.get_json()["message"]
+
+
+def _football_form(**overrides):
+    data = {
+        "dataset_type": "football",
+        "title": "LaLiga 2024-25",
+        "desc": "Resultados",
+        "competition": "LaLiga",
+        "country": "España",
+        "season": "2024-25",
+        "number_of_teams": "2",
+        "data_source": "openfootball",
+        "results_files-0-filename": "ida.csv",
+    }
+    data.update(overrides)
+    return data
+
+
+@pytest.mark.parametrize("field", ["title", "tags"])
+def test_upload_football_dataset_rejects_a_text_longer_than_its_column(test_client, field):
+    _signup(test_client)
+
+    response = test_client.post("/dataset/upload", data=_football_form(**{field: "x" * 121}))
+
+    assert response.status_code == 400
+    assert field in response.get_json()["message"]
+
+
+def test_temp_csv_file_with_a_name_longer_than_its_column_is_rejected(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+
+    response = _post_csv(test_client, f"{CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,1,1\n", filename="a" * 117 + ".csv")
+
+    assert response.status_code == 400
+    assert "too long" in response.get_json()["message"]
+    assert not (tmp_path / "uploads").exists()
+
+
+def test_a_database_error_creating_a_football_dataset_does_not_reach_the_user(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+    upload = _post_csv(test_client, f"{CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,1,1\n")
+    assert upload.status_code == 200
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("(1406, \"Data too long for column 'title'\") [SQL: INSERT INTO ds_meta_data ...]")
+
+    monkeypatch.setattr("app.features.dataset.services.FootballDataSet", broken)
+
+    response = test_client.post("/dataset/upload", data=_football_form())
+
+    assert response.status_code == 500
+    message = response.get_json()["message"]
+    assert "SQL" not in message and "INSERT" not in message and "column" not in message
+
+
+def test_upload_page_offers_both_dataset_types_and_a_csv_dropzone(test_client):
+    _signup(test_client)
+
+    response = test_client.get("/dataset/upload")
+
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert 'value="football"' in html
+    assert 'name="dataset_type"' in html
+    assert "csvDropzone" in html
+    assert "acceptedFiles: '.csv,.zip'" in html
+    # The publication type and DOI belong to the UVL form: a football dataset hides them.
+    assert html.count("publication-field") >= 3
+
+
+def test_a_new_football_dataset_shows_up_in_my_datasets_and_can_be_downloaded(test_client, monkeypatch, tmp_path):
+    from app import db
+    from app.features.dataset.models import FootballDataSet
+
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        meta = DSMetaDataRepository().create(
+            title="LaLiga 2024-25 results", description="Resultados", publication_type=PublicationType.OTHER
+        )
+        football = FootballDataSet(
+            user_id=user_id,
+            ds_meta_data_id=meta.id,
+            competition="LaLiga",
+            country="España",
+            season="2024-25",
+            number_of_teams=20,
+            data_source="openfootball",
+        )
+        db.session.add(football)
+        db.session.commit()
+        dataset_id = football.id
+    folder = tmp_path / "uploads" / f"user_{user_id}" / f"dataset_{dataset_id}"
+    folder.mkdir(parents=True)
+    (folder / "ida.csv").write_text("jornada,fecha,local,visitante,goles_local,goles_visitante\n", encoding="utf-8")
+
+    listing = test_client.get("/dataset/list")
+    assert listing.status_code == 200
+    assert "LaLiga 2024-25 results" in listing.get_data(as_text=True)
+
+    download = test_client.get(f"/dataset/download/{dataset_id}")
+    assert download.status_code == 200
+    assert download.mimetype == "application/zip"
+
+
+# ── ZIP upload (#30) ────────────────────────────────────────────────────────
+
+
+def _zip_with(entries):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, content in entries.items():
+            archive.writestr(zipfile.ZipInfo(name), content)
+    return buffer.getvalue()
+
+
+_CSV_HEADER = "jornada,fecha,local,visitante,goles_local,goles_visitante"
+
+
+def test_temp_zip_upload_unpacks_its_csv_files_and_each_can_be_deleted(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+    archive = _zip_with(
+        {
+            "ida.csv": f"{_CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,1,1\n",
+            "vuelta.csv": f"{_CSV_HEADER}\n20,2025-01-17,Getafe,Athletic,0,2\n",
+            "leeme.txt": "notas",
+        }
+    )
+
+    upload = test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(archive), "temporada.zip")},
+        content_type="multipart/form-data",
+    )
+
+    assert upload.status_code == 200
+    payload = upload.get_json()
+    assert payload["filenames"] == ["ida.csv", "vuelta.csv"]
+    assert payload["skipped"] == ["leeme.txt"]
+    for name in payload["filenames"]:
+        assert test_client.post("/dataset/file/delete", json={"file": name}).status_code == 200
+
+
+def test_temp_zip_upload_reports_the_file_and_row_of_an_invalid_csv(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+    archive = _zip_with({"rota.csv": f"{_CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,x,1\n"})
+
+    response = test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(archive), "temporada.zip")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 400
+    error = response.get_json()["errors"][0]
+    assert (error["file"], error["row"]) == ("rota.csv", 2)
+
+
+def test_temp_zip_upload_rejects_a_zip_slip_archive(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+    archive = _zip_with({"../evil.csv": f"{_CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,1,1\n"})
+
+    response = test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(archive), "temporada.zip")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 400
+    assert "unsafe path" in response.get_json()["message"]
+    assert not (tmp_path.parent / "evil.csv").exists()

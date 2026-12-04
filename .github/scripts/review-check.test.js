@@ -186,3 +186,96 @@ test('solo consulta un número acotado de SHA por comentario', async () => {
   await checkReview({ issue, comments: [changes(), applied(shas.join(' '))], commitDates: counting });
   assert.equal(lookups, 10);
 });
+
+// ---------------------------------------------------------------------------
+// #49: code blocks are not reviews, and whoever committed for the issue
+// in trunk cannot review it.
+// ---------------------------------------------------------------------------
+
+const { stripCode, commitAuthors } = require('./review-check.js');
+
+const ISSUE_49 = { ...issue, number: 49 };
+const trunkCommit = ({ subject, author = 'jjuanx', name = author, parents = 1 }) => ({
+  parents: Array.from({ length: parents }, (_, i) => ({ sha: `p${i}` })),
+  author: author === null ? null : { login: author },
+  commit: { message: `${subject}\n\ncuerpo`, author: { name } },
+});
+const checkWith = (comments, commits = []) => checkReview({ issue: ISSUE_49, comments, commits, commitDates });
+
+test('stripCode quita bloques con ``` y con ~~~, y de más de tres marcas', () => {
+  assert.doesNotMatch(stripCode('Ejemplo:\n```markdown\n## Revisión de x\n```\nfin'), /Revisión de/);
+  assert.doesNotMatch(stripCode('~~~\n## Revisión de x\n~~~'), /Revisión de/);
+  assert.doesNotMatch(stripCode('````\n## Revisión de x\n```\n## Revisión de y\n````'), /Revisión de/);
+  assert.match(stripCode('```\nx\n```\nfin'), /fin/);
+});
+
+test('stripCode quita el código en línea y oculta un bloque sin cerrar', () => {
+  assert.doesNotMatch(stripCode('Usa `## Revisión de x` para empezar'), /Revisión de/);
+  assert.doesNotMatch(stripCode('```\n## Revisión de x\n- [x] a'), /Revisión de/);
+  assert.equal(stripCode('## Revisión de x\n- [x] a'), '## Revisión de x\n- [x] a');
+});
+
+test('commitAuthors cuenta solo commits no merge que terminan en (#N)', () => {
+  const commits = [
+    trunkCommit({ subject: 'fix: algo (#49)', author: 'juanx' }),
+    trunkCommit({ subject: 'chore: integrar 49 (#49)', author: 'merger', parents: 2 }),
+    trunkCommit({ subject: 'fix: algo (#490)', author: 'otro' }),
+    trunkCommit({ subject: 'fix: algo (#49) y más', author: 'otro2' }),
+  ];
+  assert.deepEqual(commitAuthors(49, commits), ['juanx']);
+});
+
+test('commitAuthors usa el nombre de git cuando el autor no tiene cuenta', () => {
+  const commits = [trunkCommit({ subject: 'fix: algo (#49)', author: null, name: 'Ana Pérez' })];
+  assert.deepEqual(commitAuthors(49, commits), ['ana pérez']);
+});
+
+test('una plantilla dentro de un bloque de código no cuenta como revisión', async () => {
+  const body = 'Plantilla de ejemplo:\n\n```markdown\n' + approved().body + '\n```';
+  const res = await checkWith([comment(REVISOR, body)]);
+  assert.deepEqual(res.problems, [MESSAGES.noReview]);
+});
+
+test('una plantilla dentro de código en línea no cuenta como revisión', async () => {
+  const res = await checkWith([comment(REVISOR, 'Usa `## Revisión de x` y `**Resultado:** ✅ Aprobado`')]);
+  assert.deepEqual(res.problems, [MESSAGES.noReview]);
+});
+
+test('una plantilla de ejemplo en código no tapa una revisión real posterior', async () => {
+  const ejemplo = comment(RESPONSABLE, '```\n' + approved().body + '\n```');
+  assert.equal((await checkWith([ejemplo, approved()])).ok, true);
+});
+
+test('un «Cambios aplicados» dentro de un bloque de código no vale', async () => {
+  const ejemplo = comment(RESPONSABLE, '```\n## Cambios aplicados\n\nCorregido en 7281754\n```');
+  const res = await checkWith([changes(), ejemplo]);
+  assert.deepEqual(res.problems, [MESSAGES.noChangesApplied]);
+});
+
+test('quien hizo commits (#49) en trunk no puede aprobar la issue', async () => {
+  const commits = [trunkCommit({ subject: 'fix: algo (#49)', author: 'alepm03' })];
+  const res = await checkWith([approved({ author: 'alepm03' })], commits);
+  assert.deepEqual(res.problems, [MESSAGES.invalidReview]);
+});
+
+test('quien hizo commits (#49) en trunk no puede pedir cambios', async () => {
+  const commits = [trunkCommit({ subject: 'fix: algo (#49)', author: 'alepm03' })];
+  const res = await checkWith([changes({ author: 'alepm03' }), applied()], commits);
+  assert.deepEqual(res.problems, [MESSAGES.invalidReview]);
+});
+
+test('quien hizo commits sin cuenta de GitHub tampoco puede aprobar', async () => {
+  const commits = [trunkCommit({ subject: 'fix: algo (#49)', author: null, name: 'Ana Pérez' })];
+  const res = await checkWith([approved({ author: 'ana pérez' })], commits);
+  assert.deepEqual(res.problems, [MESSAGES.invalidReview]);
+});
+
+test('un merge en trunk no convierte en autor a quien integra', async () => {
+  const commits = [trunkCommit({ subject: 'chore: integrar 49 (#49)', author: REVISOR, parents: 2 })];
+  assert.equal((await checkWith([approved()], commits)).ok, true);
+});
+
+test('quien revisa sin haber hecho commits de la issue sigue pudiendo aprobar', async () => {
+  const commits = [trunkCommit({ subject: 'fix: otra cosa (#40)', author: REVISOR })];
+  assert.equal((await checkWith([approved()], commits)).ok, true);
+});
