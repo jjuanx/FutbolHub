@@ -154,7 +154,29 @@
                 </div>
                 {% endif %}
 
-                
+                {% if dataset.metadata_changes %}
+                <div class="row mb-2" id="metadata-history">
+                    <div class="col-12">
+                        <span class="text-secondary">Change history</span>
+                        <table class="table table-sm mt-2">
+                            <thead>
+                                <tr><th>When (UTC)</th><th>Who</th><th>Field</th><th>Before</th><th>After</th></tr>
+                            </thead>
+                            <tbody>
+                                {% for change in dataset.metadata_changes | sort(attribute='id', reverse=True) %}
+                                <tr>
+                                    <td>{{ change.changed_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                                    <td>{{ change.author_name() }}</td>
+                                    <td>{{ change.field }}</td>
+                                    <td>{{ (change.old_value or '—') | truncate(80) }}</td>
+                                    <td>{{ (change.new_value or '—') | truncate(80) }}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                {% endif %}
 
             </div>
 
