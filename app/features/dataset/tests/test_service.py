@@ -1013,3 +1013,68 @@ def test_a_transport_error_never_writes_the_access_token_in_the_logs(test_app, c
         assert DSMetaData.query.one().title == "Draft"
     assert "could not be updated" in caplog.text
     assert sentinel not in caplog.text
+
+
+ZENODO = "app.features.zenodo.services.ZenodoService"
+
+
+def _upload_two_files(tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    user = _make_user("owner@example.com")
+    temp = tmp_path / "temp"
+    _stage_csv_files(temp, **{"ida.csv": CSV_IDA, "vuelta.csv": CSV_VUELTA})
+    return DataSetService().upload_football_dataset(_football_form(["ida.csv", "vuelta.csv"]), _uploader(user, temp))
+
+
+def test_a_new_football_dataset_is_published_with_its_files_and_keeps_the_doi(
+    test_app, clean_database, monkeypatch, tmp_path
+):
+    with test_app.app_context():
+        with (
+            patch(f"{ZENODO}.create_new_deposition", return_value={"id": 7, "conceptrecid": "6"}),
+            patch(f"{ZENODO}.upload_dataset_file") as upload,
+            patch(f"{ZENODO}.publish_deposition") as publish,
+            patch(f"{ZENODO}.get_deposition", return_value={"doi": "10.5072/f.7", "conceptdoi": "10.5072/f.6"}),
+        ):
+            result = _upload_two_files(tmp_path, monkeypatch)
+
+        assert (result["status"], result["code"]) == ("ok", 200)
+        assert sorted(call.args[2] for call in upload.call_args_list) == ["ida.csv", "vuelta.csv"]
+        assert all(os.path.isfile(call.args[1]) for call in upload.call_args_list)
+        publish.assert_called_once_with(7)
+        meta = FootballDataSet.query.one().ds_meta_data
+        assert (meta.deposition_id, meta.concept_rec_id) == (7, 6)
+        assert (meta.dataset_doi, meta.dataset_concept_doi) == ("10.5072/f.7", "10.5072/f.6")
+
+
+def test_a_football_dataset_stays_local_when_the_deposition_cannot_be_created(
+    test_app, clean_database, monkeypatch, tmp_path
+):
+    with test_app.app_context():
+        with patch(f"{ZENODO}.create_new_deposition", side_effect=ConnectionError("down")):
+            result = _upload_two_files(tmp_path, monkeypatch)
+
+        assert (result["status"], result["code"]) == ("ok", 200)
+        meta = FootballDataSet.query.one().ds_meta_data
+        assert (meta.deposition_id, meta.dataset_doi) == (None, None)
+
+
+def test_a_failed_file_upload_leaves_the_football_dataset_saved_without_a_doi(
+    test_app, clean_database, monkeypatch, tmp_path, caplog
+):
+    sentinel = "sentinel-token-24-do-not-log"
+    with test_app.app_context():
+        with (
+            patch(f"{ZENODO}.create_new_deposition", return_value={"id": 7, "conceptrecid": "6"}),
+            patch(f"{ZENODO}.upload_dataset_file", side_effect=Exception(f"url?access_token={sentinel}")),
+            patch(f"{ZENODO}.publish_deposition") as publish,
+        ):
+            result = _upload_two_files(tmp_path, monkeypatch)
+
+        assert (result["status"], result["code"]) == ("partial", 200)
+        assert "could not be published" in result["message"]
+        assert sentinel not in result["message"]
+        publish.assert_not_called()
+        meta = FootballDataSet.query.one().ds_meta_data
+        assert (meta.deposition_id, meta.dataset_doi) == (7, None)
+    assert sentinel not in caplog.text

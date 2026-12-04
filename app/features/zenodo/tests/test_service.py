@@ -13,7 +13,7 @@ import pytest
 
 from app import db
 from app.features.auth.models import User
-from app.features.dataset.models import Author, DataSet, DSMetaData, PublicationType
+from app.features.dataset.models import Author, DataSet, DSMetaData, FootballDataSet, PublicationType
 from app.features.featuremodel.models import FeatureModel, FMMetaData
 from app.features.zenodo.services import ZenodoService
 
@@ -440,3 +440,75 @@ def test_full_connection_reports_a_failed_cleanup_delete(test_app, tmp_path, mon
         assert body["success"] is False
         assert any("delete" in message and "500" in message for message in body["messages"])
         assert not os.path.exists(str(tmp_path / "test_file.txt"))
+
+
+def _create_football_dataset(email):
+    user = User(email=email, password="ownerpass")
+    db.session.add(user)
+    db.session.commit()
+    meta_data = DSMetaData(
+        title="LaLiga 2024-25", description="Resultados", publication_type=PublicationType.OTHER, tags="liga"
+    )
+    db.session.add(meta_data)
+    db.session.commit()
+    dataset = FootballDataSet(
+        user_id=user.id,
+        ds_meta_data_id=meta_data.id,
+        competition="LaLiga",
+        country="España",
+        season="2024-25",
+        number_of_teams=20,
+        data_source="openfootball",
+    )
+    db.session.add(dataset)
+    db.session.commit()
+    return dataset
+
+
+def test_a_football_deposition_carries_the_football_metadata(test_app, clean_database):
+    with test_app.app_context():
+        dataset = _create_football_dataset("football@example.com")
+
+        metadata = ZenodoService()._build_metadata(dataset)
+
+        assert metadata["keywords"] == ["liga", "futbolhub", "football", "LaLiga", "2024-25"]
+        assert metadata["notes"] == (
+            "Competition: LaLiga. Country: España. Season: 2024-25. Teams: 20. Data source: openfootball."
+        )
+
+
+def test_a_uvl_deposition_has_no_football_metadata(test_app, clean_database):
+    with test_app.app_context():
+        dataset = _create_dataset("uvl@example.com")
+
+        metadata = ZenodoService()._build_metadata(dataset)
+
+        assert "notes" not in metadata
+        assert "football" not in metadata["keywords"]
+
+
+def test_upload_dataset_file_posts_the_file_under_its_name(test_app, tmp_path):
+    csv = tmp_path / "ida.csv"
+    csv.write_text("jornada,fecha\n", encoding="utf-8")
+    with test_app.app_context():
+        service = ZenodoService()
+        with patch("app.features.zenodo.services.requests") as requests:
+            requests.post.return_value = _response(201, {"filename": "ida.csv"})
+
+            result = service.upload_dataset_file(7, str(csv), "ida.csv")
+
+        assert result == {"filename": "ida.csv"}
+        url = requests.post.call_args.args[0]
+        assert url == f"{service.ZENODO_API_URL}/7/files"
+        assert requests.post.call_args.kwargs["data"] == {"name": "ida.csv"}
+
+
+def test_upload_dataset_file_raises_when_zenodo_rejects_it(test_app, tmp_path):
+    csv = tmp_path / "ida.csv"
+    csv.write_text("jornada,fecha\n", encoding="utf-8")
+    with test_app.app_context():
+        with patch("app.features.zenodo.services.requests") as requests:
+            requests.post.return_value = _response(400, {"message": "rejected"})
+
+            with pytest.raises(Exception, match="ida.csv"):
+                ZenodoService().upload_dataset_file(7, str(csv), "ida.csv")

@@ -509,7 +509,7 @@ class DataSetService(BaseService):
         The files are validated together with the season of the form. Every error carries its file and
         row, so the user can fix it. The metrics (matches and teams) are computed from the files, and the
         number of teams of the form must agree with them. Returns the same kind of result dict as
-        ``upload_dataset``. Nothing is sent to Zenodo yet: that is the synchronization of #24.
+        ``upload_dataset``. Then it is published in Zenodo/Fakenodo with its CSV files (#24).
         """
         temp_folder = current_user.temp_folder()
         filenames = [entry.filename.data for entry in form.results_files]
@@ -586,7 +586,55 @@ class DataSetService(BaseService):
             shutil.move(os.path.join(temp_folder, name), dest_dir)
         shutil.rmtree(temp_folder, ignore_errors=True)
 
-        return {"status": "ok", "code": 200, "message": "Everything works!", "dataset_id": dataset.id}
+        return self._publish_football_dataset(dataset, filenames, dest_dir)
+
+    def _publish_football_dataset(self, dataset: FootballDataSet, filenames: list, folder: str) -> dict:
+        """Publish a new football dataset in Zenodo/Fakenodo with its CSV files and keep its DOI (#24).
+
+        Same steps as the UVL upload: create the deposition, store its id and concept, upload the files,
+        publish and store the DOI. Also best effort: if the deposition cannot be created, the dataset stays
+        local (unsynchronized) and the upload still succeeds; a failure once the deposition exists is
+        reported as ``partial``. Errors are logged by type only, because their text can carry the URL with
+        the access token (#38).
+        """
+        from app.features.zenodo.services import ZenodoService
+
+        ok = {"status": "ok", "code": 200, "message": "Everything works!", "dataset_id": dataset.id}
+        zenodo = ZenodoService()
+        try:
+            deposition = zenodo.create_new_deposition(dataset) or {}
+        except Exception as exc:
+            logger.error("The deposition of dataset %s could not be created (%s)", dataset.id, type(exc).__name__)
+            return ok
+        if not deposition.get("conceptrecid"):
+            return ok
+
+        deposition_id = deposition.get("id")
+        try:
+            self.update_dsmetadata(
+                dataset.ds_meta_data_id, deposition_id=deposition_id, concept_rec_id=int(deposition["conceptrecid"])
+            )
+        except (ValueError, IntegrityError) as exc:
+            self.dsmetadata_repository.session.rollback()
+            logger.error("The concept of dataset %s could not be stored (%s)", dataset.id, type(exc).__name__)
+            message = "The dataset was saved, but its Zenodo concept is invalid or already in use"
+            return {"status": "partial", "code": 200, "message": message, "dataset_id": dataset.id}
+
+        try:
+            for name in filenames:
+                zenodo.upload_dataset_file(deposition_id, os.path.join(folder, name), name)
+            zenodo.publish_deposition(deposition_id)
+            published = zenodo.get_deposition(deposition_id)
+            self.update_dsmetadata(
+                dataset.ds_meta_data_id,
+                dataset_doi=published.get("doi"),
+                dataset_concept_doi=published.get("conceptdoi"),
+            )
+        except Exception as exc:
+            logger.error("Dataset %s could not be published (%s)", dataset.id, type(exc).__name__)
+            message = "The dataset was saved, but it could not be published in Zenodo"
+            return {"status": "partial", "code": 200, "message": message, "dataset_id": dataset.id}
+        return ok
 
     def delete_temp_file(self, filename: str, current_user) -> dict:
         """Remove a previously-uploaded UVL from the user's temp folder."""
