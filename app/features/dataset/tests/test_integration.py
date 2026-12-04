@@ -7,6 +7,7 @@ file endpoints) as well as the ``/api/v1/datasets`` REST resource.
 import io
 import zipfile
 from datetime import datetime, timezone
+from unittest.mock import patch
 
 import pytest
 
@@ -29,6 +30,9 @@ def _signup(test_client, email="owner@example.com", password="ownerpass"):
     assert response.status_code in (302, 303)
     with test_client.application.app_context():
         return UserRepository().get_by_email(email).id
+
+
+UPDATE_DEPOSITION = "app.features.zenodo.services.ZenodoService.update_deposition_metadata"
 
 
 def _make_dataset(user_id, title="Sample dataset", doi=None, tags="tag1,tag2"):
@@ -278,9 +282,12 @@ def test_owner_can_edit_the_metadata_and_keeps_the_doi(test_client):
     with test_client.application.app_context():
         dataset_id = _make_dataset(user_id, title="Before", doi="10.1234/before").id
 
-    response = test_client.post(f"/dataset/{dataset_id}/edit", data=EDIT_FORM, follow_redirects=False)
+    # The dataset is published, so the edit updates its deposition: the remote provider is simulated.
+    with patch(UPDATE_DEPOSITION) as update_deposition:
+        response = test_client.post(f"/dataset/{dataset_id}/edit", data=EDIT_FORM, follow_redirects=False)
 
     assert response.status_code == 302
+    update_deposition.assert_called_once()
     assert "/dataset/list" in response.headers["Location"]
     with test_client.application.app_context():
         meta = DSMetaDataRepository().get_by_id(DataSetRepository().get_by_id(dataset_id).ds_meta_data_id)
@@ -353,6 +360,39 @@ def test_edit_accepts_120_characters_and_rejects_121_in_title_doi_and_tags(test_
             assert response.status_code == 400
             assert meta.title == "Untouched"
             assert getattr(meta, field) != value
+
+
+def test_editing_a_published_dataset_keeps_the_doi_and_shows_the_next_minor_version(test_client):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Before", doi="10.1234/before").id
+    assert "v1.0" in test_client.get("/doi/10.1234/before/").get_data(as_text=True)
+
+    with patch(UPDATE_DEPOSITION) as update_deposition:
+        response = test_client.post(f"/dataset/{dataset_id}/edit", data=EDIT_FORM)
+
+    assert response.status_code == 302
+    update_deposition.assert_called_once()
+    page = test_client.get("/doi/10.1234/before/").get_data(as_text=True)
+    assert "v1.1" in page
+    assert "Edited title" in page
+
+
+def test_editing_a_published_dataset_answers_502_when_the_deposition_cannot_be_updated(test_client):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Before", doi="10.1234/remote-down").id
+
+    with patch(UPDATE_DEPOSITION, side_effect=RuntimeError("provider down")):
+        response = test_client.post(f"/dataset/{dataset_id}/edit", data=EDIT_FORM, follow_redirects=False)
+
+    assert response.status_code == 502
+    body = response.get_data(as_text=True)
+    assert "The deposition could not be updated; nothing was changed" in body
+    assert "provider down" not in body
+    with test_client.application.app_context():
+        meta = DSMetaDataRepository().get_by_id(DataSetRepository().get_by_id(dataset_id).ds_meta_data_id)
+        assert (meta.title, meta.version_minor) == ("Before", 0)
 
 
 def test_saving_the_edit_confirms_it_on_the_list_of_datasets(test_client):
@@ -620,7 +660,8 @@ def test_the_dataset_page_shows_the_history_of_edits_with_old_and_new_values(tes
     with test_client.application.app_context():
         dataset_id = _make_dataset(user_id, title="Before", doi="10.1234/history").id
 
-    test_client.post(f"/dataset/{dataset_id}/edit", data=EDIT_FORM, follow_redirects=False)
+    with patch(UPDATE_DEPOSITION):  # the dataset is published: the provider is simulated (#38)
+        test_client.post(f"/dataset/{dataset_id}/edit", data=EDIT_FORM, follow_redirects=False)
     body = test_client.get("/doi/10.1234/history/").get_data(as_text=True)
 
     assert 'id="metadata-history"' in body
@@ -629,6 +670,7 @@ def test_the_dataset_page_shows_the_history_of_edits_with_old_and_new_values(tes
     assert "<td>title</td>" in body
     assert "<td>Before</td>" in body
     assert "<td>Edited title</td>" in body
+    assert "v1.1" in body
 
 
 def test_the_dataset_page_has_no_history_when_nothing_was_edited(test_client):
@@ -648,7 +690,8 @@ def test_the_history_escapes_what_the_owner_wrote(test_client):
         dataset_id = _make_dataset(user_id, title="Before", doi="10.1234/escape").id
 
     form = {**EDIT_FORM, "title": "<script>alert(1)</script>"}
-    test_client.post(f"/dataset/{dataset_id}/edit", data=form, follow_redirects=False)
+    with patch(UPDATE_DEPOSITION):  # the dataset is published: the provider is simulated (#38)
+        test_client.post(f"/dataset/{dataset_id}/edit", data=form, follow_redirects=False)
     body = test_client.get("/doi/10.1234/escape/").get_data(as_text=True)
 
     assert "<script>alert(1)</script>" not in body

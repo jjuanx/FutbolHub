@@ -75,6 +75,10 @@ MAX_ZIP_CSV_SIZE = 10 * 1024 * 1024  # one decompressed CSV (the same limit as a
 MAX_ZIP_UNCOMPRESSED_SIZE = 50 * 1024 * 1024  # all the CSV files together, decompressed
 
 
+class ZenodoUpdateError(Exception):
+    """The deposition of a published dataset could not be updated (#38)."""
+
+
 class ZipUploadError(Exception):
     """The ZIP cannot be accepted. ``errors`` carries the details of the invalid CSV files, when that is the cause."""
 
@@ -249,9 +253,15 @@ class DataSetService(BaseService):
                     continue
                 setattr(owner, name, new_values[name] if hasattr(new_values[name], "value") else new)
                 changes[name] = {"old": old, "new": new}
+            if changes and self._is_published(dataset):
+                self._update_deposition(dataset)
             if changes:
                 self._record_changes(dataset, current_user, changes)
                 self.repository.session.commit()
+        except ZenodoUpdateError:
+            self.repository.session.rollback()
+            message = "The deposition could not be updated; nothing was changed"
+            return {"status": "error", "code": 502, "message": message}
         except ValueError as exc:
             self.repository.session.rollback()
             return {"status": "error", "code": 400, "message": str(exc)}
@@ -279,6 +289,30 @@ class DataSetService(BaseService):
                     new_value=None if change["new"] is None else str(change["new"]),
                 )
             )
+
+    @staticmethod
+    def _is_published(dataset: BaseDataset) -> bool:
+        """A dataset has a version to bump once it has a deposition with a DOI (Zenodo or Fakenodo)."""
+        meta = dataset.ds_meta_data
+        return bool(meta.deposition_id and meta.dataset_doi)
+
+    @staticmethod
+    def _update_deposition(dataset: BaseDataset) -> None:
+        """Send the edited metadata to the deposition and move to the next minor version (#38).
+
+        The DOI does not change. If the deposition cannot be updated nothing is kept, so the hub
+        never shows a version that the deposition does not have.
+        """
+        from app.features.zenodo.services import ZenodoService
+
+        try:
+            ZenodoService().update_deposition_metadata(dataset.ds_meta_data.deposition_id, dataset)
+        except Exception as exc:
+            # Only the type of the error: a transport error can carry the request URL, and the client
+            # sends the access token as a URL parameter, so neither its text nor its traceback is logged.
+            logger.error("The deposition of dataset %s could not be updated (%s)", dataset.id, type(exc).__name__)
+            raise ZenodoUpdateError() from None
+        dataset.ds_meta_data.bump_minor_version()
 
     def save_temp_uvl(self, file, current_user) -> dict:
         """Persist an uploaded UVL file under the current user's temp folder.
