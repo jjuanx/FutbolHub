@@ -33,6 +33,8 @@ jobs:
       MARIADB_PORT: 3306
       FLASK_ENV: development
       FLASK_APP: app
+      # rosemary imports the application (create_app); its console script does not add the workspace to the path.
+      PYTHONPATH: ${{ github.workspace }}
       DOMAIN: localhost
       SELENIUM_BROWSER: chrome
       SELENIUM_GRID_URL: http://localhost:4444
