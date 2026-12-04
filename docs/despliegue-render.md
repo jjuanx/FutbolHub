@@ -85,6 +85,9 @@ Conservar el Deploy Hook exclusivamente como secreto de GitHub con nombre
 La URL pública se puede documentar, pero no el hook. Mantener Auto-Deploy Off
 para que el futuro workflow decida cuándo desplegar.
 
+La implementación y los pasos de activación de la #9 se describen en
+[Despliegue continuo](despliegue-continuo.md).
+
 ## Estado de validación
 
 Los logs aportados por Manuel muestran la migración `001`, arranque de
@@ -96,8 +99,10 @@ El 02/12/2026 Manuel confirmó: despliegue Live de `main` en
 `9ba167f67c115161c08a16ff78f645006aa1ea3a`, Auto-Deploy Off y Health Check Path
 `/` guardados, versión SQL autenticada 11.6.2 y confirmación de su compañero
 de que el hook está guardado como secreto. El seguimiento de TLS se separa
-en #52. La #8 necesita registrar la corrección de la revisión e integrarse
-con CI verde antes de cerrarse.
+en #52. La corrección quedó registrada en la issue y la rama se actualizó con
+`trunk`, con CI completo en verde en `18597ed`. El 03/12/2026 se integró en
+`trunk` (`4171cb5`, actualizado con los cambios concurrentes de ZIP en
+`8066ba4`). Esto no despliega `trunk` ni modifica la revisión Live de `main`.
 
 ## Referencias
 
