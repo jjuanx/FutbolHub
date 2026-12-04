@@ -7,6 +7,7 @@ import stat
 import uuid
 import zipfile
 import zlib
+from datetime import datetime
 from io import BytesIO
 from typing import Optional
 
@@ -25,6 +26,7 @@ from app.features.dataset.models import (
     DSMetrics,
     DSViewRecord,
     FootballDataSet,
+    MetadataChange,
     PublicationType,
 )
 from app.features.dataset.repositories import (
@@ -254,6 +256,7 @@ class DataSetService(BaseService):
             if changes and self._is_published(dataset):
                 self._update_deposition(dataset)
             if changes:
+                self._record_changes(dataset, current_user, changes)
                 self.repository.session.commit()
         except ZenodoUpdateError:
             self.repository.session.rollback()
@@ -268,6 +271,24 @@ class DataSetService(BaseService):
             return {"status": "error", "code": 500, "message": "The metadata could not be saved"}
 
         return {"status": "ok", "code": 200, "message": "Metadata updated", "changes": changes}
+
+    def _record_changes(self, dataset: BaseDataset, current_user, changes: dict) -> None:
+        """Add the change log of one edit (#39): who, when, and each field with its old and new value.
+
+        The records join the session of the edit, so they are saved with it or not at all.
+        """
+        changed_at = datetime.utcnow()
+        for name, change in changes.items():
+            self.repository.session.add(
+                MetadataChange(
+                    data_set_id=dataset.id,
+                    user_id=current_user.id,
+                    changed_at=changed_at,
+                    field=name,
+                    old_value=None if change["old"] is None else str(change["old"]),
+                    new_value=None if change["new"] is None else str(change["new"]),
+                )
+            )
 
     @staticmethod
     def _is_published(dataset: BaseDataset) -> bool:
