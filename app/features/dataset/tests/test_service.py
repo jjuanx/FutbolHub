@@ -5,6 +5,7 @@ import shutil
 from datetime import datetime, timezone
 from io import BytesIO
 from types import SimpleNamespace
+from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import pytest
@@ -12,7 +13,14 @@ from werkzeug.datastructures import FileStorage
 
 from app import db
 from app.features.auth.repositories import UserRepository
-from app.features.dataset.models import DSDownloadRecord, DSViewRecord, FootballDataSet, PublicationType
+from app.features.dataset.models import (
+    DatasetType,
+    DSDownloadRecord,
+    DSMetaData,
+    DSViewRecord,
+    FootballDataSet,
+    PublicationType,
+)
 from app.features.dataset.repositories import AuthorRepository, DataSetRepository, DSMetaDataRepository
 from app.features.dataset.seeders import ACTIVITY_PROFILES, VIEWS_PER_DOWNLOAD, DatasetActivitySeeder
 from app.features.dataset.services import (
@@ -434,6 +442,184 @@ def test_upload_dataset_stores_the_concept_returned_by_zenodo(test_app, clean_da
         assert meta.dataset_doi == "10.5281/zenodo.101"
         assert meta.dataset_concept_doi == "10.5281/zenodo.100"
         assert meta.version_label() == "v1.0"
+
+
+# --------------------------------------------------------------------------
+# Edit metadata (#37)
+# --------------------------------------------------------------------------
+
+
+def _make_football_dataset(user, competition="LaLiga", country="España", data_source="openfootball"):
+    meta = DSMetaDataRepository().create(
+        title="LaLiga 2024-25",
+        description="Resultados",
+        publication_type=PublicationType.OTHER,
+        tags="futbol",
+    )
+    dataset = FootballDataSet(
+        user_id=user.id,
+        ds_meta_data_id=meta.id,
+        competition=competition,
+        country=country,
+        season="2024-25",
+        number_of_teams=20,
+        data_source=data_source,
+    )
+    db.session.add(dataset)
+    db.session.commit()
+    return dataset
+
+
+def test_update_metadata_changes_the_fields_and_reports_old_and_new_values(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Draft", doi="10.1234/draft")
+
+        result = DataSetService().update_metadata(
+            dataset,
+            {
+                "title": "Final title",
+                "description": dataset.ds_meta_data.description,
+                "publication_type": PublicationType.THESIS,
+                "publication_doi": "https://doi.org/10.5555/paper",
+                "tags": "one,two",
+            },
+            owner,
+        )
+
+        assert (result["status"], result["code"]) == ("ok", 200)
+        assert result["changes"] == {
+            "title": {"old": "Draft", "new": "Final title"},
+            "publication_type": {"old": "DATA_MANAGEMENT_PLAN", "new": "THESIS"},
+            "publication_doi": {"old": None, "new": "https://doi.org/10.5555/paper"},
+            "tags": {"old": "tag1,tag2", "new": "one,two"},
+        }
+        stored = DSMetaData.query.one()
+        assert (stored.title, stored.publication_type, stored.tags) == (
+            "Final title",
+            PublicationType.THESIS,
+            "one,two",
+        )
+
+
+def test_update_metadata_keeps_the_doi_and_the_deposition(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Published", doi="10.1234/published")
+
+        DataSetService().update_metadata(dataset, {"title": "Renamed"}, owner)
+
+        stored = DSMetaData.query.one()
+        assert stored.dataset_doi == "10.1234/published"
+        assert (stored.version_major, stored.version_minor) == (1, 0)
+
+
+def test_update_metadata_without_changes_reports_none(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Same")
+
+        result = DataSetService().update_metadata(
+            dataset, {"title": "  Same ", "description": "Description for Same", "tags": "tag1,tag2"}, owner
+        )
+
+        assert (result["status"], result["code"], result["changes"]) == ("ok", 200, {})
+
+
+def test_update_metadata_does_not_leak_database_errors(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Draft")
+        service = DataSetService()
+
+        with patch.object(service.repository.session, "commit", side_effect=Exception("SELECT secret FROM users")):
+            result = service.update_metadata(dataset, {"title": "Changed"}, owner)
+
+        assert (result["status"], result["code"]) == ("error", 500)
+        assert result["message"] == "The metadata could not be saved"
+        assert "secret" not in result["message"]
+        assert DSMetaData.query.one().title == "Draft"
+
+
+def test_update_metadata_rejects_anyone_but_the_owner(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        other = _make_user("other@example.com")
+        dataset = _make_dataset(owner, title="Mine")
+
+        result = DataSetService().update_metadata(dataset, {"title": "Stolen"}, other)
+
+        assert (result["status"], result["code"]) == ("error", 403)
+        assert DSMetaData.query.one().title == "Mine"
+
+
+def test_update_metadata_turns_empty_optional_text_into_none(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Tagged")
+
+        result = DataSetService().update_metadata(dataset, {"tags": ""}, owner)
+
+        assert result["changes"] == {"tags": {"old": "tag1,tag2", "new": None}}
+        assert DSMetaData.query.one().tags is None
+
+
+def test_update_metadata_edits_the_football_fields_of_a_football_dataset(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_football_dataset(owner)
+
+        result = DataSetService().update_metadata(
+            dataset,
+            {"competition": "Segunda", "country": "Portugal", "data_source": "https://example.test/data"},
+            owner,
+        )
+
+        assert result["code"] == 200
+        assert set(result["changes"]) == {"competition", "country", "data_source"}
+        stored = FootballDataSet.query.one()
+        assert (stored.competition, stored.country, stored.season, stored.number_of_teams) == (
+            "Segunda",
+            "Portugal",
+            "2024-25",
+            20,
+        )
+
+
+def test_update_metadata_rejects_an_empty_football_field_and_changes_nothing(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_football_dataset(owner)
+
+        result = DataSetService().update_metadata(dataset, {"title": "New title", "competition": ""}, owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert "competition" in result["message"]
+        assert DSMetaData.query.one().title == "LaLiga 2024-25"
+        assert FootballDataSet.query.one().competition == "LaLiga"
+
+
+def test_update_metadata_ignores_football_fields_on_a_uvl_dataset(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Uvl")
+
+        result = DataSetService().update_metadata(dataset, {"competition": "LaLiga"}, owner)
+
+        assert result["changes"] == {}
+        assert dataset.dataset_type == DatasetType.UVL.value
+
+
+def test_get_any_dataset_finds_datasets_of_every_type(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        uvl = _make_dataset(owner, title="Uvl")
+        football = _make_football_dataset(owner)
+
+        service = DataSetService()
+        assert service.get_any_dataset(uvl.id).id == uvl.id
+        assert service.get_any_dataset(football.id).id == football.id
+        assert service.get_any_dataset(9999) is None
 
 
 def test_get_or_404_finds_football_datasets_and_404s_for_unknown_ids(test_app, clean_database):

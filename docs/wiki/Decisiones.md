@@ -7,9 +7,22 @@
   producción conserva su valor por defecto y no carga el simulador.
 - **Validación:** subida completa del hub con HTTP local real y sin token,
   persistencia del DOI y concepto, y enlace local del dataset.
-- **Estado:** actualizada el 03/12/2026 con `trunk`, #27/#28 ya integradas
-  y la subida CSV de #18. Pendiente de revisión de Juan María e integración
+- **Estado:** actualizada el 04/12/2026 con `trunk` (`111a2a5`), incluidas
+  #27/#28, CSV/ZIP, rebranding, edición de metadatos y CD. Pendiente de revisión de Juan María e integración
   con CI verde. Véase la [guía de configuración](../fakenodo-config.md).
+
+### 03/12/2026 — Propuesta de despliegue continuo (#9)
+
+- `workflow_run` escucha los tres CI de `main`; se exige su éxito para el
+  mismo SHA antes de enviar el hook con `ref` fijado a ese commit.
+- Se evitan duplicados con concurrencia y GitHub Deployments. `/health`
+  comprueba SQL y `RENDER_GIT_COMMIT`; una versión antigua con HTTP 200 no
+  confirma el despliegue nuevo. Los fallos abren una incidencia de prioridad alta.
+- **Estado:** revisión de Juan María sobre `695398a`; marker de integración
+  corregido en `fe20a51`, con CI completo en verde. Integración en `trunk`
+  el 03/12/2026, conservando el rebranding de #25 y los cambios de #37.
+  Pendiente la entrega 0.2.0 a `main` para validar el despliegue real. Véase la
+  [guía de despliegue continuo](../despliegue-continuo.md).
 
 ### 02/12/2026 — Correcciones de la revisión de Render (#8)
 
@@ -20,8 +33,10 @@
 - `SELECT VERSION()` autenticado informa 11.6.2, distinto del acuerdo de
   #51. El seguimiento TLS y esa diferencia se registran en
   [#52](https://github.com/jjuanx/FutbolHub/issues/52), sin cambiar producción.
-- Corrección de la revisión de Alejandro del 01/12/2026; pendiente de CI e
-  integración. Detalles en la [evidencia de Render](../evidencias/render-2026-11-30.md).
+- Corrección de la revisión de Alejandro del 01/12/2026 registrada en la
+  issue. CI completo verde de `18597ed` e integración publicada en `trunk`
+  el 03/12/2026 (`4171cb5`, actualizada en `8066ba4`). Detalles en la
+  [evidencia de Render](../evidencias/render-2026-11-30.md).
 
 ### 29/11/2026 — Propuesta de versionado de Fakenodo (#28)
 

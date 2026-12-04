@@ -51,6 +51,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
+      - name: Set up Node for deployment control tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Test Render deployment control
+        run: node --test .github/scripts/render-deploy.test.js
+
       # Step 2: Set up Python environment (version 3.13 — splent_framework requires it)
       - name: Set up Python
         uses: actions/setup-python@v6
