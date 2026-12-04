@@ -2,9 +2,12 @@ from flask import Flask
 from splent_framework.assets.asset_registry import register_asset
 from splent_framework.blueprints.base_blueprint import BaseBlueprint
 
+from app.features.zenodo.settings import record_url
+
 zenodo_bp = BaseBlueprint("zenodo", __name__, template_folder="templates")
 
 
 def init_feature(app: Flask) -> None:
     """Declare this feature's javascript with the framework asset registry."""
     register_asset("js", "zenodo.assets", subfolder="js", filename="scripts.js")
+    app.jinja_env.globals["repository_record_url"] = record_url

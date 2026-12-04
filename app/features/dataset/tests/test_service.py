@@ -1,5 +1,6 @@
 """Service-level tests for dataset — orchestration on top of a real database."""
 
+import logging
 import os
 import shutil
 from datetime import datetime, timezone
@@ -19,6 +20,7 @@ from app.features.dataset.models import (
     DSMetaData,
     DSViewRecord,
     FootballDataSet,
+    MetadataChange,
     PublicationType,
 )
 from app.features.dataset.repositories import AuthorRepository, DataSetRepository, DSMetaDataRepository
@@ -41,12 +43,13 @@ def _make_user(email):
     return UserRepository().create(email=email, password="secret")
 
 
-def _make_dataset(user, title="Sample dataset", doi=None):
+def _make_dataset(user, title="Sample dataset", doi=None, deposition_id=None):
     meta = DSMetaDataRepository().create(
         title=title,
         description=f"Description for {title}",
         publication_type=PublicationType.DATA_MANAGEMENT_PLAN,
         dataset_doi=doi,
+        deposition_id=deposition_id,
         tags="tag1,tag2",
     )
     return DataSetRepository().create(
@@ -541,6 +544,85 @@ def test_update_metadata_does_not_leak_database_errors(test_app, clean_database)
         assert DSMetaData.query.one().title == "Draft"
 
 
+UPDATE_DEPOSITION = "app.features.zenodo.services.ZenodoService.update_deposition_metadata"
+
+
+def test_update_metadata_of_a_published_dataset_updates_the_deposition_and_bumps_the_minor_version(
+    test_app, clean_database
+):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Published", doi="10.1234/published", deposition_id=7)
+
+        with patch(UPDATE_DEPOSITION) as update_deposition:
+            result = DataSetService().update_metadata(dataset, {"title": "Renamed"}, owner)
+
+        assert (result["status"], result["code"]) == ("ok", 200)
+        update_deposition.assert_called_once_with(7, dataset)
+        stored = DSMetaData.query.one()
+        assert stored.title == "Renamed"
+        assert stored.dataset_doi == "10.1234/published"
+        assert (stored.version_major, stored.version_minor) == (1, 1)
+        assert dataset.get_version() == "v1.1"
+
+
+def test_each_edit_of_a_published_dataset_moves_to_the_next_minor_version(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Published", doi="10.1234/published", deposition_id=7)
+        service = DataSetService()
+
+        with patch(UPDATE_DEPOSITION):
+            service.update_metadata(dataset, {"title": "Second title"}, owner)
+            service.update_metadata(dataset, {"title": "Third title"}, owner)
+
+        assert dataset.get_version() == "v1.2"
+        assert DSMetaData.query.one().dataset_doi == "10.1234/published"
+
+
+def test_update_metadata_without_changes_does_not_touch_the_deposition_or_the_version(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Same", doi="10.1234/same", deposition_id=7)
+
+        with patch(UPDATE_DEPOSITION) as update_deposition:
+            result = DataSetService().update_metadata(dataset, {"title": "Same"}, owner)
+
+        assert result["changes"] == {}
+        update_deposition.assert_not_called()
+        assert dataset.get_version() == "v1.0"
+
+
+def test_update_metadata_of_a_dataset_without_deposition_keeps_the_version(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Not synchronized")
+
+        with patch(UPDATE_DEPOSITION) as update_deposition:
+            result = DataSetService().update_metadata(dataset, {"title": "Renamed"}, owner)
+
+        assert (result["status"], result["code"]) == ("ok", 200)
+        update_deposition.assert_not_called()
+        assert DSMetaData.query.one().title == "Renamed"
+        assert dataset.get_version() == "v1.0"
+
+
+def test_update_metadata_changes_nothing_when_the_deposition_cannot_be_updated(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Published", doi="10.1234/published", deposition_id=7)
+
+        with patch(UPDATE_DEPOSITION, side_effect=Exception("connection refused to zenodo.example")):
+            result = DataSetService().update_metadata(dataset, {"title": "Renamed"}, owner)
+
+        assert (result["status"], result["code"]) == ("error", 502)
+        assert result["message"] == "The deposition could not be updated; nothing was changed"
+        assert "zenodo.example" not in result["message"]
+        stored = DSMetaData.query.one()
+        assert stored.title == "Published"
+        assert (stored.version_major, stored.version_minor) == (1, 0)
+
+
 def test_update_metadata_rejects_anyone_but_the_owner(test_app, clean_database):
     with test_app.app_context():
         owner = _make_user("owner@example.com")
@@ -914,3 +996,132 @@ def test_save_temp_zip_rejects_an_uploaded_archive_over_the_size_limit(test_app,
 
         assert (result["status"], result["code"]) == ("error", 400)
         assert "too large" in result["message"]
+
+
+def test_an_edit_logs_each_changed_field_with_who_when_and_the_old_and_new_values(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Draft")
+
+        DataSetService().update_metadata(
+            dataset, {"title": "Final", "tags": "one,two", "description": dataset.ds_meta_data.description}, owner
+        )
+
+        log = {change.field: change for change in MetadataChange.query.all()}
+        assert set(log) == {"title", "tags"}
+        assert (log["title"].old_value, log["title"].new_value) == ("Draft", "Final")
+        assert (log["tags"].old_value, log["tags"].new_value) == ("tag1,tag2", "one,two")
+        assert {change.user_id for change in log.values()} == {owner.id}
+        assert {change.data_set_id for change in log.values()} == {dataset.id}
+        assert log["title"].changed_at == log["tags"].changed_at
+
+
+def test_a_field_that_was_empty_is_logged_with_no_old_value_and_one_that_is_cleared_with_no_new_value(
+    test_app, clean_database
+):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner)
+
+        DataSetService().update_metadata(dataset, {"publication_doi": "https://doi.org/10.5555/paper"}, owner)
+        DataSetService().update_metadata(dataset, {"publication_doi": "", "tags": ""}, owner)
+
+        doi_log = MetadataChange.query.filter_by(field="publication_doi").order_by(MetadataChange.id).all()
+        assert [(c.old_value, c.new_value) for c in doi_log] == [
+            (None, "https://doi.org/10.5555/paper"),
+            ("https://doi.org/10.5555/paper", None),
+        ]
+        assert MetadataChange.query.filter_by(field="tags").one().new_value is None
+
+
+def test_two_edits_leave_two_separate_entries_in_order(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="One")
+
+        DataSetService().update_metadata(dataset, {"title": "Two"}, owner)
+        DataSetService().update_metadata(dataset, {"title": "Three"}, owner)
+
+        log = MetadataChange.query.order_by(MetadataChange.id).all()
+        assert [(c.old_value, c.new_value) for c in log] == [("One", "Two"), ("Two", "Three")]
+        assert [c.field for c in dataset.metadata_changes] == ["title", "title"]
+
+
+def test_an_edit_that_changes_nothing_logs_nothing(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Same")
+
+        result = DataSetService().update_metadata(dataset, {"title": "Same", "tags": " tag1,tag2 "}, owner)
+
+        assert result["changes"] == {}
+        assert MetadataChange.query.count() == 0
+
+
+def test_an_edit_that_is_rejected_or_fails_logs_nothing(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        other = _make_user("other@example.com")
+        dataset = _make_dataset(owner, title="Draft")
+        service = DataSetService()
+
+        assert service.update_metadata(dataset, {"title": "Stolen"}, other)["code"] == 403
+        with patch.object(service.repository.session, "commit", side_effect=Exception("boom")):
+            assert service.update_metadata(dataset, {"title": "Changed"}, owner)["code"] == 500
+
+        assert MetadataChange.query.count() == 0
+        assert DSMetaData.query.one().title == "Draft"
+
+
+def test_the_football_fields_are_logged_too(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_football_dataset(owner)
+
+        DataSetService().update_metadata(dataset, {"competition": "Segunda", "country": "Portugal"}, owner)
+
+        log = {c.field: (c.old_value, c.new_value) for c in MetadataChange.query.all()}
+        assert set(log) == {"competition", "country"}
+        assert log["country"][1] == "Portugal"
+
+
+def test_the_change_log_names_the_profile_of_the_author_and_never_their_email(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Draft")
+        DataSetService().update_metadata(dataset, {"title": "Final"}, owner)
+
+        change = MetadataChange.query.one()
+
+        assert change.author_name() == "Owner"
+        assert "owner@example.com" not in change.author_name()
+
+
+def test_deleting_a_dataset_deletes_its_change_log(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Draft")
+        DataSetService().update_metadata(dataset, {"title": "Final"}, owner)
+
+        db.session.delete(dataset)
+        db.session.commit()
+
+        assert MetadataChange.query.count() == 0
+
+
+def test_a_transport_error_never_writes_the_access_token_in_the_logs(test_app, clean_database, monkeypatch, caplog):
+    sentinel = "sentinel-token-38-do-not-log"
+    monkeypatch.setenv("ZENODO_ACCESS_TOKEN", sentinel)
+    # Port 9 on loopback is closed: requests fails with an error whose text includes the URL and its token.
+    monkeypatch.setenv("ZENODO_API_URL", "http://127.0.0.1:9/api/deposit/depositions")
+    caplog.set_level(logging.DEBUG)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Draft", doi="10.1234/draft", deposition_id=7)
+
+        result = DataSetService().update_metadata(dataset, {"title": "Changed"}, owner)
+
+        assert result["code"] == 502
+        assert DSMetaData.query.one().title == "Draft"
+    assert "could not be updated" in caplog.text
+    assert sentinel not in caplog.text

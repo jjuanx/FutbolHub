@@ -7,6 +7,7 @@ import stat
 import uuid
 import zipfile
 import zlib
+from datetime import datetime
 from io import BytesIO
 from typing import Optional
 
@@ -25,6 +26,7 @@ from app.features.dataset.models import (
     DSMetrics,
     DSViewRecord,
     FootballDataSet,
+    MetadataChange,
     PublicationType,
 )
 from app.features.dataset.repositories import (
@@ -71,6 +73,10 @@ MAX_ZIP_SIZE = 20 * 1024 * 1024  # the uploaded archive
 MAX_ZIP_ENTRIES = 100  # entries of any kind, directories included
 MAX_ZIP_CSV_SIZE = 10 * 1024 * 1024  # one decompressed CSV (the same limit as a direct upload)
 MAX_ZIP_UNCOMPRESSED_SIZE = 50 * 1024 * 1024  # all the CSV files together, decompressed
+
+
+class ZenodoUpdateError(Exception):
+    """The deposition of a published dataset could not be updated (#38)."""
 
 
 class ZipUploadError(Exception):
@@ -247,8 +253,15 @@ class DataSetService(BaseService):
                     continue
                 setattr(owner, name, new_values[name] if hasattr(new_values[name], "value") else new)
                 changes[name] = {"old": old, "new": new}
+            if changes and self._is_published(dataset):
+                self._update_deposition(dataset)
             if changes:
+                self._record_changes(dataset, current_user, changes)
                 self.repository.session.commit()
+        except ZenodoUpdateError:
+            self.repository.session.rollback()
+            message = "The deposition could not be updated; nothing was changed"
+            return {"status": "error", "code": 502, "message": message}
         except ValueError as exc:
             self.repository.session.rollback()
             return {"status": "error", "code": 400, "message": str(exc)}
@@ -258,6 +271,48 @@ class DataSetService(BaseService):
             return {"status": "error", "code": 500, "message": "The metadata could not be saved"}
 
         return {"status": "ok", "code": 200, "message": "Metadata updated", "changes": changes}
+
+    def _record_changes(self, dataset: BaseDataset, current_user, changes: dict) -> None:
+        """Add the change log of one edit (#39): who, when, and each field with its old and new value.
+
+        The records join the session of the edit, so they are saved with it or not at all.
+        """
+        changed_at = datetime.utcnow()
+        for name, change in changes.items():
+            self.repository.session.add(
+                MetadataChange(
+                    data_set_id=dataset.id,
+                    user_id=current_user.id,
+                    changed_at=changed_at,
+                    field=name,
+                    old_value=None if change["old"] is None else str(change["old"]),
+                    new_value=None if change["new"] is None else str(change["new"]),
+                )
+            )
+
+    @staticmethod
+    def _is_published(dataset: BaseDataset) -> bool:
+        """A dataset has a version to bump once it has a deposition with a DOI (Zenodo or Fakenodo)."""
+        meta = dataset.ds_meta_data
+        return bool(meta.deposition_id and meta.dataset_doi)
+
+    @staticmethod
+    def _update_deposition(dataset: BaseDataset) -> None:
+        """Send the edited metadata to the deposition and move to the next minor version (#38).
+
+        The DOI does not change. If the deposition cannot be updated nothing is kept, so the hub
+        never shows a version that the deposition does not have.
+        """
+        from app.features.zenodo.services import ZenodoService
+
+        try:
+            ZenodoService().update_deposition_metadata(dataset.ds_meta_data.deposition_id, dataset)
+        except Exception as exc:
+            # Only the type of the error: a transport error can carry the request URL, and the client
+            # sends the access token as a URL parameter, so neither its text nor its traceback is logged.
+            logger.error("The deposition of dataset %s could not be updated (%s)", dataset.id, type(exc).__name__)
+            raise ZenodoUpdateError() from None
+        dataset.ds_meta_data.bump_minor_version()
 
     def save_temp_uvl(self, file, current_user) -> dict:
         """Persist an uploaded UVL file under the current user's temp folder.

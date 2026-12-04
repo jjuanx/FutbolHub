@@ -10,8 +10,21 @@
   autores se precargan para la portada de #46. Se usan módulos separados para
   facilitar la integración de #43 y #44.
 - **Validación:** 30 pruebas locales y 100 % de cobertura del código nuevo.
-  Pendiente de CI completo y revisión de Juan antes de integrar. Véase la
+  Actualizada con `trunk` (`c869d5a`) el 04/12/2026; pendiente de
+  revisión de Juan y del CI de la actualización antes de integrar. Véase la
   [interfaz y criterios del ranking](../ranking-tendencias.md).
+
+### 29/11/2026 — Conexión configurable del hub con Fakenodo (#29)
+
+- **Propuesta de Manuel:** resolver cliente y enlaces de registro desde
+  `ZENODO_API_URL`. Los ejemplos de desarrollo y el CI apuntan a Fakenodo;
+  producción conserva su valor por defecto y no carga el simulador.
+- **Validación:** subida completa del hub con HTTP local real y sin token,
+  persistencia del DOI y concepto, y enlace local del dataset.
+- **Estado:** aprobada por Juan María el 04/12/2026 sobre `86c8615`, con
+  CI completo en verde. Integrada en `trunk` el mismo día, conservando
+  CSV/ZIP, rebranding, edición de metadatos y CD. Desbloquea la sincronización
+  de fútbol de #24. Véase la [guía de configuración](../fakenodo-config.md).
 
 ### 03/12/2026 — Propuesta de despliegue continuo (#9)
 
