@@ -219,14 +219,13 @@ def test_a_football_dataset_can_be_uploaded_from_a_csv_file(tmp_path):
         assert not driver.find_element(By.ID, "csv-alerts").is_displayed()
         WebDriverWait(driver, 15).until(EC.visibility_of_element_located((By.ID, "upload_dataset")))
 
-        # Both sit below the fold on a short viewport, where a plain click can be intercepted by the layout.
-        agree = driver.find_element(By.ID, "agreeCheckbox")
-        driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", agree)
-        agree.click()
+        # The agreement and the button are at the bottom of a long page and a Chrome viewport is shorter than
+        # the window (its toolbar takes space), so a native click can land outside the visible area.
+        # Clicking from the page keeps the same events (click and change) without depending on the geometry.
+        driver.execute_script("arguments[0].click();", driver.find_element(By.ID, "agreeCheckbox"))
         upload_button = driver.find_element(By.ID, "upload_button")
         WebDriverWait(driver, 15).until(lambda d: upload_button.is_enabled())
-        driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", upload_button)
-        upload_button.click()
+        driver.execute_script("arguments[0].click();", upload_button)
 
         # Once created, the page goes to "My datasets", where the new dataset is listed.
         WebDriverWait(driver, 30).until(EC.url_contains("/dataset/list"))
