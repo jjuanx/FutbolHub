@@ -1,7 +1,10 @@
+from flask_restful import Resource
 from splent_framework.resources.generic_resource import create_resource
 from splent_framework.serialisers.serializer import Serializer
 
 from app.features.dataset.models import DataSet
+from app.features.dataset.repositories import DataSetRepository
+from app.features.dataset.services import DSStatsService
 
 file_fields = {"file_id": "id", "file_name": "name", "size": "get_formatted_size"}
 file_serializer = Serializer(file_fields)
@@ -21,7 +24,17 @@ dataset_serializer = Serializer(dataset_fields, related_serializers={"files": fi
 DataSetResource = create_resource(DataSet, dataset_serializer)
 
 
+class DataSetStatsResource(Resource):
+    """Unique downloads and visits of one dataset: totals and a per-month breakdown (#44)."""
+
+    def get(self, id):
+        if DataSetRepository().get_by_id(id) is None:
+            return {"message": "DataSet not found"}, 404
+        return DSStatsService().get_stats(id), 200
+
+
 def init_blueprint_api(api):
     """Function to register resources with the provided Flask-RESTful Api instance."""
     api.add_resource(DataSetResource, "/api/v1/datasets/", endpoint="datasets")
     api.add_resource(DataSetResource, "/api/v1/datasets/<int:id>", endpoint="dataset")
+    api.add_resource(DataSetStatsResource, "/api/v1/datasets/<int:id>/stats", endpoint="dataset_stats")
