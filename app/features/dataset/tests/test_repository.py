@@ -185,6 +185,41 @@ def test_download_and_view_dates_only_cover_their_own_dataset(test_app, clean_da
         assert DSViewRecordRepository().view_dates_by_dataset(second.id) == []
 
 
+def test_count_by_dataset_counts_only_that_datasets_downloads(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        first = _make_dataset(owner, title="First")
+        second = _make_dataset(owner, title="Second")
+
+        repo = DSDownloadRecordRepository()
+        assert repo.count_by_dataset(first.id) == 0
+        for cookie in ("cookie-a", "cookie-b"):
+            repo.create(
+                user_id=None, dataset_id=first.id, download_date=datetime.now(timezone.utc), download_cookie=cookie
+            )
+        repo.create(
+            user_id=None, dataset_id=second.id, download_date=datetime.now(timezone.utc), download_cookie="cookie-a"
+        )
+
+        assert repo.count_by_dataset(first.id) == 2
+        assert repo.count_by_dataset(second.id) == 1
+
+
+def test_count_by_dataset_counts_only_that_datasets_views(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        first = _make_dataset(owner, title="First")
+        second = _make_dataset(owner, title="Second")
+
+        repo = DSViewRecordRepository()
+        assert repo.count_by_dataset(first.id) == 0
+        repo.create(user_id=None, dataset_id=first.id, view_date=datetime.now(timezone.utc), view_cookie="cookie-a")
+        repo.create(user_id=None, dataset_id=second.id, view_date=datetime.now(timezone.utc), view_cookie="cookie-a")
+
+        assert repo.count_by_dataset(first.id) == 1
+        assert repo.count_by_dataset(second.id) == 1
+
+
 def test_total_dataset_views_tracks_created_records(test_app, clean_database):
     with test_app.app_context():
         owner = _make_user("owner@example.com")
@@ -352,3 +387,19 @@ def test_user_listings_include_the_football_datasets(test_app, clean_database):
         assert isinstance(repo.get_unsynchronized_dataset(owner.id, local.id), FootballDataSet)
         assert repo.get_unsynchronized_dataset(owner.id, synced.id) is None
         assert repo.get_unsynchronized_dataset(other.id, local.id) is None
+
+
+def test_counts_and_lists_include_football_datasets(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        uvl = _make_dataset(owner, title="UVL", doi="10.1234/uvl")
+        football = _make_football(owner, doi="10.5072/fakenodo.1")
+        local = _make_football(owner, title="Local football")
+
+        repo = DataSetRepository()
+        assert repo.count_synchronized_datasets() == 2
+        assert repo.count_unsynchronized_datasets() == 1
+        assert repo.count_for_user(owner.id) == 3
+        assert {d.id for d in repo.latest_synchronized()} == {uvl.id, football.id}
+        page = repo.paginate_for_user(owner.id, page=1, per_page=10)
+        assert {d.id for d in page.items} == {uvl.id, football.id, local.id}

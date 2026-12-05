@@ -87,6 +87,8 @@ def edit_dataset(dataset_id):
             flash("Dataset metadata updated.", "success")
             return redirect(url_for("dataset.list_dataset"))
         form.title.errors.append(result["message"])
+        # The status of the service: 400 for invalid values, 502 when the deposition cannot be updated.
+        return render_template("dataset/edit_dataset.html", form=form, dataset=dataset), result["code"]
     status = 400 if request.method == "POST" else 200
     return render_template("dataset/edit_dataset.html", form=form, dataset=dataset), status
 

@@ -216,6 +216,18 @@ class BaseDataset(db.Model):
     def is_latest_version(self):
         return self.versions()[-1].id == self.id
 
+    def get_downloads_count(self) -> int:
+        """Unique downloads, as recorded by DSDownloadRecordService.record_download."""
+        from app.features.dataset.repositories import DSDownloadRecordRepository
+
+        return DSDownloadRecordRepository().count_by_dataset(self.id)
+
+    def get_views_count(self) -> int:
+        """Unique visits to the dataset page, as recorded by DSViewRecordService.create_cookie."""
+        from app.features.dataset.repositories import DSViewRecordRepository
+
+        return DSViewRecordRepository().count_by_dataset(self.id)
+
     def to_dict(self):
         files = self.files()
         return {
@@ -239,6 +251,8 @@ class BaseDataset(db.Model):
             "files_count": len(files),
             "total_size_in_bytes": sum(file.size for file in files),
             "total_size_in_human_format": self.get_file_total_size_for_human(),
+            "downloads": self.get_downloads_count(),
+            "views": self.get_views_count(),
         }
 
     def __repr__(self):
@@ -349,6 +363,32 @@ def _check_football_required_fields(mapper, connection, target):
     missing = [field for field in FOOTBALL_REQUIRED_FIELDS if getattr(target, field) is None]
     if missing:
         raise ValueError(f"Missing metadata for a football dataset: {', '.join(missing)}")
+
+
+class MetadataChange(db.Model):
+    """One field changed in one edit of a dataset's metadata (#39).
+
+    An edit that changes several fields leaves one row per field, all with the same ``changed_at``.
+    Values are stored as text: ``None`` is a field that was empty before or is empty now.
+    """
+
+    id = db.Column(db.Integer, primary_key=True)
+    data_set_id = db.Column(db.Integer, db.ForeignKey("data_set.id"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    changed_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    field = db.Column(db.String(60), nullable=False)
+    old_value = db.Column(db.Text)
+    new_value = db.Column(db.Text)
+
+    data_set = db.relationship(
+        "BaseDataset", backref=db.backref("metadata_changes", cascade="all, delete-orphan", lazy=True)
+    )
+    user = db.relationship("User")
+
+    def author_name(self):
+        """Who made the change, as the page shows it: the name of their profile, never their email."""
+        profile = self.user.profile
+        return f"{profile.name} {profile.surname}" if profile else "Owner"
 
 
 class DSDownloadRecord(db.Model):
