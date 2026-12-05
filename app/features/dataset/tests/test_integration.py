@@ -107,6 +107,27 @@ def test_unsynchronized_dataset_page_404s_once_the_dataset_has_a_doi(test_client
     assert test_client.get(f"/dataset/unsynchronized/{dataset_id}/").status_code == 404
 
 
+def test_downloads_and_views_show_on_the_api_and_count_each_browser_once(test_client):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Counted", doi="10.1234/counted").id
+
+    # The download and the visit set cookies, so the test client keeps the same browser for every request.
+    before = test_client.get(f"/api/v1/datasets/{dataset_id}").get_json()
+    assert (before["downloads"], before["views"]) == (0, 0)
+
+    assert test_client.get(f"/dataset/download/{dataset_id}").status_code == 200
+    assert test_client.get("/doi/10.1234/counted/").status_code == 200
+    after = test_client.get(f"/api/v1/datasets/{dataset_id}").get_json()
+    assert (after["downloads"], after["views"]) == (1, 1)
+
+    # Same browser again: the counters stay at one unique download and one unique visit.
+    test_client.get(f"/dataset/download/{dataset_id}")
+    test_client.get("/doi/10.1234/counted/")
+    again = test_client.get(f"/api/v1/datasets/{dataset_id}").get_json()
+    assert (again["downloads"], again["views"]) == (1, 1)
+
+
 def test_doi_landing_page_renders_the_dataset_and_sets_a_view_cookie(test_client):
     user_id = _signup(test_client)
     with test_client.application.app_context():
