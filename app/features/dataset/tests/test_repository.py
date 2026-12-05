@@ -369,3 +369,19 @@ def test_user_listings_include_the_football_datasets(test_app, clean_database):
         assert isinstance(repo.get_unsynchronized_dataset(owner.id, local.id), FootballDataSet)
         assert repo.get_unsynchronized_dataset(owner.id, synced.id) is None
         assert repo.get_unsynchronized_dataset(other.id, local.id) is None
+
+
+def test_counts_and_lists_include_football_datasets(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        uvl = _make_dataset(owner, title="UVL", doi="10.1234/uvl")
+        football = _make_football(owner, doi="10.5072/fakenodo.1")
+        local = _make_football(owner, title="Local football")
+
+        repo = DataSetRepository()
+        assert repo.count_synchronized_datasets() == 2
+        assert repo.count_unsynchronized_datasets() == 1
+        assert repo.count_for_user(owner.id) == 3
+        assert {d.id for d in repo.latest_synchronized()} == {uvl.id, football.id}
+        page = repo.paginate_for_user(owner.id, page=1, per_page=10)
+        assert {d.id for d in page.items} == {uvl.id, football.id, local.id}

@@ -48,6 +48,7 @@
                 <div class="d-flex align-items-center justify-content-between">
                     <h1><b>{{ dataset.ds_meta_data.title }}</b></h1>
                     <div>
+                        <span class="badge bg-info" title="Version">{{ dataset.get_version() }}</span>
                         <span class="badge bg-secondary">{{ dataset.get_cleaned_publication_type() }}</span>
                     </div>
                 </div>
@@ -127,29 +128,16 @@
 
                         <div class="col-md-4 col-12">
                             <span class=" text-secondary">
-                                Zenodo record
+                                Repository record
                             </span>
                         </div>
 
-                        {% if FLASK_ENV == 'production' %}
-                            <div class="col-md-8 col-12">
-                                <a href="https://zenodo.org/records/{{ dataset.ds_meta_data.deposition_id }}" target="_blank">
-                                    https://zenodo.org/records/{{ dataset.ds_meta_data.deposition_id }}
-                                </a>
-                            </div>
-                        {% elif FLASK_ENV == 'development' %}
-                            <div class="col-md-8 col-12">
-                                <a href="https://sandbox.zenodo.org/records/{{ dataset.ds_meta_data.deposition_id }}" target="_blank">
-                                    https://sandbox.zenodo.org/records/{{ dataset.ds_meta_data.deposition_id }}
-                                </a>
-                            </div>
-                        {% else %}
-                            <div class="col-md-8 col-12">
-                                <a href="https://zenodo.org/records/{{ dataset.ds_meta_data.deposition_id }}" target="_blank">
-                                    https://sandbox.zenodo.org/records/{{ dataset.ds_meta_data.deposition_id }}
-                                </a>
-                            </div>
-                        {% endif %}
+                        {% set record_link = repository_record_url(dataset.ds_meta_data.deposition_id) %}
+                        <div class="col-md-8 col-12">
+                            <a href="{{ record_link }}" target="_blank" rel="noopener noreferrer">
+                                {{ record_link }}
+                            </a>
+                        </div>
 
                 </div>
                 {% endif %}
@@ -170,7 +158,29 @@
                 </div>
                 {% endif %}
 
-                
+                {% if dataset.metadata_changes %}
+                <div class="row mb-2" id="metadata-history">
+                    <div class="col-12">
+                        <span class="text-secondary">Change history</span>
+                        <table class="table table-sm mt-2">
+                            <thead>
+                                <tr><th>When (UTC)</th><th>Who</th><th>Field</th><th>Before</th><th>After</th></tr>
+                            </thead>
+                            <tbody>
+                                {% for change in dataset.metadata_changes | sort(attribute='id', reverse=True) %}
+                                <tr>
+                                    <td>{{ change.changed_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                                    <td>{{ change.author_name() }}</td>
+                                    <td>{{ change.field }}</td>
+                                    <td>{{ (change.old_value or '—') | truncate(80) }}</td>
+                                    <td>{{ (change.new_value or '—') | truncate(80) }}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                {% endif %}
 
             </div>
 

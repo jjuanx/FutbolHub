@@ -107,27 +107,29 @@ class DataSetRepository(BaseRepository):
             .first()
         )
 
+    # The home page and the profile count and list datasets of every type: a football dataset with a DOI
+    # is as synchronized as a UVL one (#24, pending from the review of #18).
     def count_synchronized_datasets(self):
-        return self.model.query.join(DSMetaData).filter(DSMetaData.dataset_doi.isnot(None)).count()
+        return BaseDataset.query.join(DSMetaData).filter(DSMetaData.dataset_doi.isnot(None)).count()
 
     def count_unsynchronized_datasets(self):
-        return self.model.query.join(DSMetaData).filter(DSMetaData.dataset_doi.is_(None)).count()
+        return BaseDataset.query.join(DSMetaData).filter(DSMetaData.dataset_doi.is_(None)).count()
 
     def paginate_for_user(self, user_id: int, page: int, per_page: int):
         return (
-            self.model.query.filter(DataSet.user_id == user_id)
-            .order_by(DataSet.created_at.desc())
+            BaseDataset.query.filter(BaseDataset.user_id == user_id)
+            .order_by(BaseDataset.created_at.desc())
             .paginate(page=page, per_page=per_page, error_out=False)
         )
 
     def count_for_user(self, user_id: int) -> int:
-        return self.model.query.filter(DataSet.user_id == user_id).count()
+        return BaseDataset.query.filter(BaseDataset.user_id == user_id).count()
 
     def latest_synchronized(self):
         return (
-            self.model.query.join(DSMetaData)
+            BaseDataset.query.join(DSMetaData)
             .filter(DSMetaData.dataset_doi.isnot(None))
-            .order_by(desc(self.model.id))
+            .order_by(desc(BaseDataset.id))
             .limit(5)
             .all()
         )
