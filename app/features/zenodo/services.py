@@ -8,9 +8,10 @@ from flask_login import current_user
 from splent_framework.configuration.configuration import uploads_folder_name
 from splent_framework.services.BaseService import BaseService
 
-from app.features.dataset.models import DataSet
+from app.features.dataset.models import BaseDataset, DataSet, DatasetType
 from app.features.featuremodel.models import FeatureModel
 from app.features.zenodo.repositories import ZenodoRepository
+from app.features.zenodo.settings import api_url
 
 logger = logging.getLogger(__name__)
 
@@ -20,15 +21,7 @@ load_dotenv()
 class ZenodoService(BaseService):
 
     def get_zenodo_url(self):
-
-        FLASK_ENV = os.getenv("FLASK_ENV", "development")
-
-        if FLASK_ENV == "production":
-            default_url = "https://zenodo.org/api/deposit/depositions"
-        else:
-            default_url = "https://sandbox.zenodo.org/api/deposit/depositions"
-
-        return os.getenv("ZENODO_API_URL", default_url)
+        return api_url()
 
     def get_zenodo_access_token(self):
         return os.getenv("ZENODO_ACCESS_TOKEN")
@@ -145,6 +138,16 @@ class ZenodoService(BaseService):
         logger.info("Dataset sending to Zenodo...")
         logger.info(f"Publication type...{dataset.ds_meta_data.publication_type.value}")
 
+        data = {"metadata": self._build_metadata(dataset)}
+
+        response = requests.post(self.ZENODO_API_URL, params=self.params, json=data, headers=self.headers)
+        if response.status_code != 201:
+            error_message = f"Failed to create deposition. Error details: {response.json()}"
+            raise Exception(error_message)
+        return response.json()
+
+    def _build_metadata(self, dataset: BaseDataset) -> dict:
+        """The metadata block of a deposition, built from the dataset (creation and edition share it)."""
         publication_type = dataset.ds_meta_data.publication_type.value
         metadata = {
             "title": dataset.ds_meta_data.title,
@@ -163,13 +166,63 @@ class ZenodoService(BaseService):
             "access_right": "open",
             "license": "CC-BY-4.0",
         }
+        if dataset.dataset_type == DatasetType.FOOTBALL.value:
+            # The football metadata (#24): searchable as keywords and readable in the record's notes.
+            metadata["keywords"] += ["football", dataset.competition, dataset.season]
+            metadata["notes"] = (
+                f"Competition: {dataset.competition}. Country: {dataset.country}. Season: {dataset.season}. "
+                f"Teams: {dataset.number_of_teams}. Data source: {dataset.data_source}."
+            )
+        return metadata
 
-        data = {"metadata": metadata}
+    def update_deposition_metadata(self, deposition_id: int, dataset: BaseDataset) -> dict:
+        """Correct the metadata of a published deposition keeping its DOI (#38).
 
-        response = requests.post(self.ZENODO_API_URL, params=self.params, json=data, headers=self.headers)
+        Zenodo and Fakenodo use the same three calls: open the deposition for editing, replace its
+        metadata and publish it again. The identifier, the DOI and the files do not change.
+
+        Args:
+            deposition_id (int): The ID of the published deposition.
+            dataset (BaseDataset): The dataset whose current metadata is sent.
+
+        Returns:
+            dict: The response in JSON format with the details of the published deposition.
+        """
+        deposition_url = f"{self.ZENODO_API_URL}/{deposition_id}"
+        response = requests.post(f"{deposition_url}/actions/edit", params=self.params, headers=self.headers)
         if response.status_code != 201:
-            error_message = f"Failed to create deposition. Error details: {response.json()}"
-            raise Exception(error_message)
+            raise Exception("Failed to open the deposition for editing")
+
+        try:
+            response = requests.put(
+                deposition_url,
+                params=self.params,
+                json={"metadata": self._build_metadata(dataset)},
+                headers=self.headers,
+            )
+            if response.status_code != 200:
+                raise Exception("Failed to update the deposition metadata")
+            return self.publish_deposition(deposition_id)
+        except Exception:
+            # Leave the published record as it was instead of stuck in edition mode.
+            requests.post(f"{deposition_url}/actions/discard", params=self.params, headers=self.headers)
+            raise
+
+    def upload_dataset_file(self, deposition_id: int, file_path: str, name: str) -> dict:
+        """Upload one file of a dataset to a deposition, under ``name`` (#24: the CSV files of a football dataset).
+
+        Raises if Zenodo does not accept it. The error does not include the response: it is not needed and
+        keeps the message free of anything the provider echoes back.
+        """
+        with open(file_path, "rb") as file:
+            response = requests.post(
+                f"{self.ZENODO_API_URL}/{deposition_id}/files",
+                params=self.params,
+                data={"name": name},
+                files={"file": file},
+            )
+        if response.status_code != 201:
+            raise Exception(f"Failed to upload the file {name}")
         return response.json()
 
     def upload_file(self, dataset: DataSet, deposition_id: int, feature_model: FeatureModel, user=None) -> dict:

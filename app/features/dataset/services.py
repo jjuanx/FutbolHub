@@ -7,6 +7,8 @@ import stat
 import uuid
 import zipfile
 import zlib
+from collections import Counter
+from datetime import datetime
 from io import BytesIO
 from typing import Optional
 
@@ -25,6 +27,7 @@ from app.features.dataset.models import (
     DSMetrics,
     DSViewRecord,
     FootballDataSet,
+    MetadataChange,
     PublicationType,
 )
 from app.features.dataset.repositories import (
@@ -71,6 +74,10 @@ MAX_ZIP_SIZE = 20 * 1024 * 1024  # the uploaded archive
 MAX_ZIP_ENTRIES = 100  # entries of any kind, directories included
 MAX_ZIP_CSV_SIZE = 10 * 1024 * 1024  # one decompressed CSV (the same limit as a direct upload)
 MAX_ZIP_UNCOMPRESSED_SIZE = 50 * 1024 * 1024  # all the CSV files together, decompressed
+
+
+class ZenodoUpdateError(Exception):
+    """The deposition of a published dataset could not be updated (#38)."""
 
 
 class ZipUploadError(Exception):
@@ -247,8 +254,15 @@ class DataSetService(BaseService):
                     continue
                 setattr(owner, name, new_values[name] if hasattr(new_values[name], "value") else new)
                 changes[name] = {"old": old, "new": new}
+            if changes and self._is_published(dataset):
+                self._update_deposition(dataset)
             if changes:
+                self._record_changes(dataset, current_user, changes)
                 self.repository.session.commit()
+        except ZenodoUpdateError:
+            self.repository.session.rollback()
+            message = "The deposition could not be updated; nothing was changed"
+            return {"status": "error", "code": 502, "message": message}
         except ValueError as exc:
             self.repository.session.rollback()
             return {"status": "error", "code": 400, "message": str(exc)}
@@ -258,6 +272,48 @@ class DataSetService(BaseService):
             return {"status": "error", "code": 500, "message": "The metadata could not be saved"}
 
         return {"status": "ok", "code": 200, "message": "Metadata updated", "changes": changes}
+
+    def _record_changes(self, dataset: BaseDataset, current_user, changes: dict) -> None:
+        """Add the change log of one edit (#39): who, when, and each field with its old and new value.
+
+        The records join the session of the edit, so they are saved with it or not at all.
+        """
+        changed_at = datetime.utcnow()
+        for name, change in changes.items():
+            self.repository.session.add(
+                MetadataChange(
+                    data_set_id=dataset.id,
+                    user_id=current_user.id,
+                    changed_at=changed_at,
+                    field=name,
+                    old_value=None if change["old"] is None else str(change["old"]),
+                    new_value=None if change["new"] is None else str(change["new"]),
+                )
+            )
+
+    @staticmethod
+    def _is_published(dataset: BaseDataset) -> bool:
+        """A dataset has a version to bump once it has a deposition with a DOI (Zenodo or Fakenodo)."""
+        meta = dataset.ds_meta_data
+        return bool(meta.deposition_id and meta.dataset_doi)
+
+    @staticmethod
+    def _update_deposition(dataset: BaseDataset) -> None:
+        """Send the edited metadata to the deposition and move to the next minor version (#38).
+
+        The DOI does not change. If the deposition cannot be updated nothing is kept, so the hub
+        never shows a version that the deposition does not have.
+        """
+        from app.features.zenodo.services import ZenodoService
+
+        try:
+            ZenodoService().update_deposition_metadata(dataset.ds_meta_data.deposition_id, dataset)
+        except Exception as exc:
+            # Only the type of the error: a transport error can carry the request URL, and the client
+            # sends the access token as a URL parameter, so neither its text nor its traceback is logged.
+            logger.error("The deposition of dataset %s could not be updated (%s)", dataset.id, type(exc).__name__)
+            raise ZenodoUpdateError() from None
+        dataset.ds_meta_data.bump_minor_version()
 
     def save_temp_uvl(self, file, current_user) -> dict:
         """Persist an uploaded UVL file under the current user's temp folder.
@@ -475,7 +531,7 @@ class DataSetService(BaseService):
         The files are validated together with the season of the form. Every error carries its file and
         row, so the user can fix it. The metrics (matches and teams) are computed from the files, and the
         number of teams of the form must agree with them. Returns the same kind of result dict as
-        ``upload_dataset``. Nothing is sent to Zenodo yet: that is the synchronization of #24.
+        ``upload_dataset``. Then it is published in Zenodo/Fakenodo with its CSV files (#24).
         """
         temp_folder = current_user.temp_folder()
         filenames = [entry.filename.data for entry in form.results_files]
@@ -552,7 +608,55 @@ class DataSetService(BaseService):
             shutil.move(os.path.join(temp_folder, name), dest_dir)
         shutil.rmtree(temp_folder, ignore_errors=True)
 
-        return {"status": "ok", "code": 200, "message": "Everything works!", "dataset_id": dataset.id}
+        return self._publish_football_dataset(dataset, filenames, dest_dir)
+
+    def _publish_football_dataset(self, dataset: FootballDataSet, filenames: list, folder: str) -> dict:
+        """Publish a new football dataset in Zenodo/Fakenodo with its CSV files and keep its DOI (#24).
+
+        Same steps as the UVL upload: create the deposition, store its id and concept, upload the files,
+        publish and store the DOI. Also best effort: if the deposition cannot be created, the dataset stays
+        local (unsynchronized) and the upload still succeeds; a failure once the deposition exists is
+        reported as ``partial``. Errors are logged by type only, because their text can carry the URL with
+        the access token (#38).
+        """
+        from app.features.zenodo.services import ZenodoService
+
+        ok = {"status": "ok", "code": 200, "message": "Everything works!", "dataset_id": dataset.id}
+        zenodo = ZenodoService()
+        try:
+            deposition = zenodo.create_new_deposition(dataset) or {}
+        except Exception as exc:
+            logger.error("The deposition of dataset %s could not be created (%s)", dataset.id, type(exc).__name__)
+            return ok
+        if not deposition.get("conceptrecid"):
+            return ok
+
+        deposition_id = deposition.get("id")
+        try:
+            self.update_dsmetadata(
+                dataset.ds_meta_data_id, deposition_id=deposition_id, concept_rec_id=int(deposition["conceptrecid"])
+            )
+        except (ValueError, IntegrityError) as exc:
+            self.dsmetadata_repository.session.rollback()
+            logger.error("The concept of dataset %s could not be stored (%s)", dataset.id, type(exc).__name__)
+            message = "The dataset was saved, but its Zenodo concept is invalid or already in use"
+            return {"status": "partial", "code": 200, "message": message, "dataset_id": dataset.id}
+
+        try:
+            for name in filenames:
+                zenodo.upload_dataset_file(deposition_id, os.path.join(folder, name), name)
+            zenodo.publish_deposition(deposition_id)
+            published = zenodo.get_deposition(deposition_id)
+            self.update_dsmetadata(
+                dataset.ds_meta_data_id,
+                dataset_doi=published.get("doi"),
+                dataset_concept_doi=published.get("conceptdoi"),
+            )
+        except Exception as exc:
+            logger.error("Dataset %s could not be published (%s)", dataset.id, type(exc).__name__)
+            message = "The dataset was saved, but it could not be published in Zenodo"
+            return {"status": "partial", "code": 200, "message": message, "dataset_id": dataset.id}
+        return ok
 
     def delete_temp_file(self, filename: str, current_user) -> dict:
         """Remove a previously-uploaded UVL from the user's temp folder."""
@@ -722,6 +826,26 @@ class DSViewRecordService(BaseService):
             self.create_new_record(dataset=dataset, user_cookie=user_cookie)
 
         return user_cookie
+
+
+def summarise_by_month(dates: list[datetime]) -> dict:
+    """Total and per-month counts of record dates, as ``{"total": n, "by_month": {"YYYY-MM": n}}``."""
+    by_month = Counter(date.strftime("%Y-%m") for date in dates)
+    return {"total": len(dates), "by_month": dict(sorted(by_month.items()))}
+
+
+class DSStatsService:
+    """Totals and monthly breakdown of the unique downloads and visits of one dataset (#44)."""
+
+    def __init__(self):
+        self.download_repository = DSDownloadRecordRepository()
+        self.view_repository = DSViewRecordRepository()
+
+    def get_stats(self, dataset_id: int) -> dict:
+        return {
+            "downloads": summarise_by_month(self.download_repository.download_dates_by_dataset(dataset_id)),
+            "views": summarise_by_month(self.view_repository.view_dates_by_dataset(dataset_id)),
+        }
 
 
 class DOIMappingService(BaseService):

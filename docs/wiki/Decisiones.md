@@ -1,5 +1,17 @@
 # Decisiones del Equipo — FutbolHub
 
+### 29/11/2026 — Conexión configurable del hub con Fakenodo (#29)
+
+- **Propuesta de Manuel:** resolver cliente y enlaces de registro desde
+  `ZENODO_API_URL`. Los ejemplos de desarrollo y el CI apuntan a Fakenodo;
+  producción conserva su valor por defecto y no carga el simulador.
+- **Validación:** subida completa del hub con HTTP local real y sin token,
+  persistencia del DOI y concepto, y enlace local del dataset.
+- **Estado:** aprobada por Juan María el 04/12/2026 sobre `86c8615`, con
+  CI completo en verde. Integrada en `trunk` el mismo día, conservando
+  CSV/ZIP, rebranding, edición de metadatos y CD. Desbloquea la sincronización
+  de fútbol de #24. Véase la [guía de configuración](../fakenodo-config.md).
+
 ### 03/12/2026 — Propuesta de despliegue continuo (#9)
 
 - `workflow_run` escucha los tres CI de `main`; se exige su éxito para el
@@ -157,3 +169,8 @@ Esta página recoge de forma cronológica todas las decisiones técnicas, arquit
 - **Motivo:** la segunda revisión solo confirmaba que se había hecho lo que el revisor ya había pedido por escrito, y retrasaba la integración hasta 48 h más. Mientras, la rama se aleja de `trunk` y las tareas que dependen de ella esperan. La trazabilidad no se pierde: la petición y la respuesta, con su commit, quedan en la issue.
 - **Cómo se aplica:** CONTRIBUTING (secciones 1, 6, 9 y 10) y `CI_issue_closed.yml`. El workflow acepta como última revisión un «❌ Cambios solicitados» si después hay un comentario `## Cambios aplicados` del responsable de la tabla *Seguimiento* que cite un commit existente del repositorio. Las reglas están en `.github/scripts/review-check.js`, con pruebas que ejecuta `CI_scripts.yml`.
 - **Aprobación y corrección del acta:** la regla la hablaron el PM y el equipo, y el PM la confirma el 02/12/2026. Corrige la §7.4 del acta fundacional, que pedía integrar «con el visto bueno» del revisor. La §9 del acta pide aprobar las modificaciones en reunión; se registra aquí para que quede constancia.
+
+### 02/12/2026 — Contadores de descargas y visitas: únicos por navegador (#43)
+- **Decisión:** el contador de descargas y el de visitas de un dataset cuentan **únicos**: una vez por cada par (usuario o anónimo, cookie del navegador). Se muestran en la página del dataset, en Explore y en `/api/v1/datasets`.
+- **Motivo:** `DSDownloadRecordService` y `DSViewRecordService` ya registraban una fila por esa combinación. Contar todas las descargas dejaría que un mismo navegador subiera el contador con recargas, y el contador no reflejaría cuántas personas han descargado el dataset.
+- **Consecuencia:** quien borra las cookies o cambia de navegador vuelve a contar. Es el mismo criterio que ya usaban los ficheros (`HubfileDownloadRecord`, `HubfileViewRecord`).
