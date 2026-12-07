@@ -27,10 +27,10 @@ pytestmark = pytest.mark.e2e
 
 PASSWORD = "1234"
 
-# Seeded development data: each user owns two synchronized datasets.
+# Seeded development data: each user owns two UVL datasets and two football datasets, all synchronized.
 DATASETS_BY_OWNER = {
-    "user1@example.com": {"Sample dataset 1", "Sample dataset 3"},
-    "user2@example.com": {"Sample dataset 2", "Sample dataset 4"},
+    "user1@example.com": {"Sample dataset 1", "Sample dataset 3", "LaLiga 2024-25", "Premier League 2024-25"},
+    "user2@example.com": {"Sample dataset 2", "Sample dataset 4", "LaLiga 2023-24", "Serie A 2023-24"},
 }
 ALL_SEEDED_TITLES = set().union(*DATASETS_BY_OWNER.values())
 
@@ -83,7 +83,8 @@ def test_dataset_list_shows_only_the_datasets_owned_by_the_logged_in_user(email)
         rows = driver.find_elements(By.CSS_SELECTOR, "table.table tbody tr")
         titles = {row.find_element(By.CSS_SELECTOR, "td a").text.strip() for row in rows}
 
-        assert titles == DATASETS_BY_OWNER[email]
+        # At least the seeded ones: the upload test below adds a dataset of its own to the same database.
+        assert DATASETS_BY_OWNER[email] <= titles
         assert not (titles & (ALL_SEEDED_TITLES - DATASETS_BY_OWNER[email]))
     finally:
         close_driver(driver)
@@ -219,10 +220,13 @@ def test_a_football_dataset_can_be_uploaded_from_a_csv_file(tmp_path):
         assert not driver.find_element(By.ID, "csv-alerts").is_displayed()
         WebDriverWait(driver, 15).until(EC.visibility_of_element_located((By.ID, "upload_dataset")))
 
-        driver.find_element(By.ID, "agreeCheckbox").click()
+        # The agreement and the button are at the bottom of a long page and a Chrome viewport is shorter than
+        # the window (its toolbar takes space), so a native click can land outside the visible area.
+        # Clicking from the page keeps the same events (click and change) without depending on the geometry.
+        driver.execute_script("arguments[0].click();", driver.find_element(By.ID, "agreeCheckbox"))
         upload_button = driver.find_element(By.ID, "upload_button")
         WebDriverWait(driver, 15).until(lambda d: upload_button.is_enabled())
-        upload_button.click()
+        driver.execute_script("arguments[0].click();", upload_button)
 
         # Once created, the page goes to "My datasets", where the new dataset is listed.
         WebDriverWait(driver, 30).until(EC.url_contains("/dataset/list"))
