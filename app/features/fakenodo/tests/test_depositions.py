@@ -181,7 +181,7 @@ def test_real_zenodo_client_can_create_upload_publish_and_read_doi(test_client, 
     metadata = SimpleNamespace(
         title="LaLiga", description="Results", publication_type=SimpleNamespace(value="none"), authors=[], tags=""
     )
-    dataset = SimpleNamespace(id=1, ds_meta_data=metadata)
+    dataset = SimpleNamespace(id=1, dataset_type="uvl", ds_meta_data=metadata)
     deposition = service.create_new_deposition(dataset)
     folder = tmp_path / "user_1" / "dataset_1"
     folder.mkdir(parents=True)
@@ -219,7 +219,7 @@ def test_real_zenodo_client_corrects_the_metadata_of_a_published_deposition_keep
         metadata = SimpleNamespace(
             title=title, description="Results", publication_type=SimpleNamespace(value="none"), authors=[], tags=""
         )
-        return SimpleNamespace(id=1, ds_meta_data=metadata)
+        return SimpleNamespace(id=1, dataset_type="uvl", ds_meta_data=metadata)
 
     service = zenodo.ZenodoService()
     deposition = service.create_new_deposition(dataset_with("LaLiga"))
