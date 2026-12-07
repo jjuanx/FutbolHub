@@ -336,7 +336,8 @@ def test_a_zip_import_shows_which_files_were_imported_and_which_were_skipped(tmp
         assert "1 imported, 1 skipped" in driver.find_element(By.ID, "import-report-summary").text
         # The imported CSV is also listed to be part of the dataset; remove it so the run leaves nothing behind.
         WebDriverWait(driver, 15).until(EC.text_to_be_present_in_element((By.ID, "csv-file-list"), suffix))
-        driver.find_element(By.CSS_SELECTOR, "#csv-file-list button").click()
+        # Clicked from the page: the button can fall outside the visible area of the window, as in the upload test.
+        driver.execute_script("arguments[0].click();", driver.find_element(By.CSS_SELECTOR, "#csv-file-list button"))
     finally:
         close_driver(driver)
 
