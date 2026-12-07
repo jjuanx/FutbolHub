@@ -1,0 +1,125 @@
+# ----------------------------------------------------------------------------
+# End-to-end (Selenium) Workflow
+# Pytest leaves the browser tests out (--ignore-glob='*selenium*'), so on their
+# own they protected no branch. This workflow runs them on every push, like
+# Pytest: it migrates and seeds a MariaDB, starts the application on the runner
+# and drives it from a Chrome that runs as a service container (Selenium
+# standalone). It does not touch the tests: tests/selenium_support.py attaches
+# to the grid when SELENIUM_GRID_URL is set (splent_framework), and the browser
+# reaches the application at SELENIUM_TARGET_URL.
+#
+# The browser lives in a container, so "localhost" for it is itself. It reaches
+# the runner through host.docker.internal, added with --add-host below.
+# ----------------------------------------------------------------------------
+
+name: Selenium
+
+on:
+  push:
+    branches: ['**']
+
+jobs:
+  selenium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    env:
+      MARIADB_ROOT_PASSWORD: uvlhub_root_password
+      MARIADB_DATABASE: futbolhub_e2e
+      MARIADB_TEST_DATABASE: futbolhub_e2e
+      MARIADB_USER: uvlhub_user
+      MARIADB_PASSWORD: uvlhub_password
+      MARIADB_HOSTNAME: 127.0.0.1
+      MARIADB_PORT: 3306
+      FLASK_ENV: development
+      FLASK_APP: app
+      # rosemary imports the application (create_app); its console script does not add the workspace to the path.
+      PYTHONPATH: ${{ github.workspace }}
+      DOMAIN: localhost
+      SELENIUM_BROWSER: chrome
+      SELENIUM_GRID_URL: http://localhost:4444
+      SELENIUM_TARGET_URL: http://host.docker.internal:5000
+      SELENIUM_ARTIFACTS_DIR: selenium-artifacts
+
+    services:
+      mariadb:
+        image: mariadb:10.7.4
+        env:
+          MARIADB_ROOT_PASSWORD: ${{ env.MARIADB_ROOT_PASSWORD }}
+          MARIADB_DATABASE: ${{ env.MARIADB_DATABASE }}
+          MARIADB_USER: ${{ env.MARIADB_USER }}
+          MARIADB_PASSWORD: ${{ env.MARIADB_PASSWORD }}
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mariadb-admin ping -u root -p$MARIADB_ROOT_PASSWORD"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=3
+
+      # Same major version as the selenium client pinned in requirements.txt.
+      chrome:
+        image: selenium/standalone-chrome:4.43.0
+        ports:
+          - 4444:4444
+        options: >-
+          --shm-size=2g
+          --add-host=host.docker.internal:host-gateway
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -e ./rosemary
+
+      - name: Migrate and seed the database
+        run: |
+          flask db upgrade
+          rosemary db:seed -y
+
+      - name: Start the application
+        run: |
+          mkdir -p "$SELENIUM_ARTIFACTS_DIR"
+          nohup flask run --host=0.0.0.0 --port=5000 > "$SELENIUM_ARTIFACTS_DIR/app.log" 2>&1 &
+          for i in $(seq 1 60); do
+            curl -fsS http://localhost:5000/ > /dev/null && exit 0
+            sleep 2
+          done
+          echo "The application did not start" >&2
+          cat "$SELENIUM_ARTIFACTS_DIR/app.log" >&2
+          exit 1
+
+      - name: Wait for the browser
+        run: |
+          for i in $(seq 1 60); do
+            curl -fsS http://localhost:4444/status | grep -q '"ready": *true' && exit 0
+            sleep 2
+          done
+          echo "The Selenium node is not ready" >&2
+          exit 1
+
+      # Pytest does not run tests/ yet: this one checks the evidence kept on failures.
+      - name: Test the failure evidence
+        run: pytest tests/test_selenium_support.py
+
+      - name: Run Selenium tests
+        run: pytest app/features -m e2e -v --tb=short
+
+      # Screenshots and page sources of the failed tests (tests/selenium_support.py)
+      # and the log of the application.
+      - name: Upload artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selenium-artifacts
+          path: selenium-artifacts/
+          if-no-files-found: ignore

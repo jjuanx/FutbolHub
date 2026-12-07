@@ -270,8 +270,15 @@ def test_upload_csv_invalido_devuelve_400(test_client):
 - **Requisitos:** Docker levantado con
   `docker compose -f docker/docker-compose.dev.yml up`.
 - **Ejecución:** `rosemary selenium` o `rosemary test dataset --e2e`.
-- **Importante:** Se ejecutan en local antes de integrar, **no** en el CI de
-  GitHub Actions.
+- **En el CI:** `CI_selenium.yml` las ejecuta en cada push (issue #53). Migra
+  y siembra una MariaDB, arranca la app en el runner y usa un Chrome como
+  servicio (`selenium/standalone-chrome`) a través de `SELENIUM_GRID_URL` y
+  `SELENIUM_TARGET_URL`; las pruebas no cambian. Si una falla, el workflow sube
+  el artefacto `selenium-artifacts` con la captura y el HTML de cada prueba
+  fallida (`tests/selenium_support.py`) y el log de la app (`app.log`).
+- **Importante:** `CI_pytest.yml` sigue dejándolas fuera (`--ignore-glob`): si
+  tocas la interfaz, el check que las cubre es **Selenium**, no Pytest. En local,
+  antes de integrar, `rosemary selenium` o `rosemary test dataset --e2e`.
 
 ### Resumen rápido
 
@@ -281,7 +288,7 @@ def test_upload_csv_invalido_devuelve_400(test_client):
 | repository    | `rosemary test --repository`       | Sí            | Sí                 | Sí*            |
 | service       | `rosemary test --service`          | Sí            | Sí                 | Sí*            |
 | integration   | `rosemary test --integration`      | Sí            | Sí                 | Sí*            |
-| e2e           | `rosemary test --e2e`              | Sí            | Sí (Selenium Grid) | No (local)     |
+| e2e           | `rosemary test --e2e`              | Sí            | Sí (Selenium Grid) | Sí (`CI_selenium.yml`) |
 
 > \* **Nota sobre CI:** `CI_pytest.yml` corre actualmente en `main`. A partir de la issue #6
 > se ejecutará automáticamente en todas las ramas de tarea y `trunk`. Hasta entonces,
