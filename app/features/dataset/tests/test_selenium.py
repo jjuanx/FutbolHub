@@ -13,6 +13,7 @@ can run again on the same development database.
 """
 
 import uuid
+import zipfile
 
 import pytest
 from selenium.webdriver.common.by import By
@@ -291,5 +292,76 @@ def test_an_unknown_doi_answers_with_the_not_found_page():
         heading = WebDriverWait(driver, 15).until(EC.presence_of_element_located((By.CSS_SELECTOR, "h1")))
         assert heading.text.strip() == "404"
         assert "Page Not Found" in driver.find_element(By.CSS_SELECTOR, "p.lead").text
+    finally:
+        close_driver(driver)
+
+
+def zip_with(path, entries):
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, content in entries.items():
+            archive.writestr(name, content)
+
+
+def open_football_form_and_drop(driver, host, path):
+    driver.file_detector = LocalFileDetector()
+    log_in(driver, host, "user1@example.com")
+    driver.get(f"{host}/dataset/upload")
+    selector = WebDriverWait(driver, 15).until(EC.presence_of_element_located((By.ID, "dataset_type_select")))
+    Select(selector).select_by_value("football")
+    drop_csv_file(driver, path)
+    WebDriverWait(driver, 15).until(EC.visibility_of_element_located((By.ID, "import-report-table")))
+
+
+def report_rows(driver):
+    """``{file: (status, text of the reason cell)}`` of the import report on the page."""
+    rows = driver.find_elements(By.CSS_SELECTOR, "#import-report-table tbody tr")
+    return {
+        row.get_attribute("data-file"): (row.get_attribute("data-status"), row.find_elements(By.TAG_NAME, "td")[2].text)
+        for row in rows
+    }
+
+
+def test_a_zip_import_shows_which_files_were_imported_and_which_were_skipped(tmp_path):
+    suffix = uuid.uuid4().hex[:6]
+    zip_path = tmp_path / "temporada.zip"
+    zip_with(zip_path, {f"informe_{suffix}.csv": FOOTBALL_CSV, "leeme.txt": "notas"})
+
+    driver = initialize_driver()
+    try:
+        open_football_form_and_drop(driver, get_host_for_selenium_testing(), zip_path)
+
+        rows = report_rows(driver)
+        assert rows[f"informe_{suffix}.csv"][0] == "imported"
+        assert rows["leeme.txt"] == ("skipped", "Not a CSV file: ignored")
+        assert "1 imported, 1 skipped" in driver.find_element(By.ID, "import-report-summary").text
+        # The imported CSV is also listed to be part of the dataset; remove it so the run leaves nothing behind.
+        WebDriverWait(driver, 15).until(EC.text_to_be_present_in_element((By.ID, "csv-file-list"), suffix))
+        # Clicked from the page: the button can fall outside the visible area of the window, as in the upload test.
+        driver.execute_script("arguments[0].click();", driver.find_element(By.CSS_SELECTOR, "#csv-file-list button"))
+    finally:
+        close_driver(driver)
+
+
+def test_a_rejected_zip_shows_the_row_and_the_reason_of_each_invalid_file(tmp_path):
+    suffix = uuid.uuid4().hex[:6]
+    broken = FOOTBALL_CSV.replace("1,2024-08-15,Athletic,Getafe,1,1", "1,2024-08-15,Athletic,Getafe,x,1")
+    zip_path = tmp_path / "temporada.zip"
+    zip_with(zip_path, {f"buena_{suffix}.csv": FOOTBALL_CSV, f"jornada/rota_{suffix}.csv": broken, "../evil.csv": "x"})
+
+    driver = initialize_driver()
+    try:
+        open_football_form_and_drop(driver, get_host_for_selenium_testing(), zip_path)
+
+        rows = report_rows(driver)
+        assert rows[f"buena_{suffix}.csv"][0] == "not_imported"
+        status, reason = rows[f"jornada/rota_{suffix}.csv"]
+        assert status == "rejected"
+        assert "Not a valid results CSV" in reason
+        assert "Row 2" in reason
+        assert rows["../evil.csv"][0] == "rejected"
+        assert "zip slip" in rows["../evil.csv"][1]
+        # Nothing was imported, so nothing is listed to be uploaded.
+        assert driver.find_elements(By.CSS_SELECTOR, "#csv-file-list li") == []
+        assert not driver.find_element(By.ID, "upload_dataset").is_displayed()
     finally:
         close_driver(driver)

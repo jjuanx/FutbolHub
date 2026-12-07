@@ -712,6 +712,64 @@ def test_temp_zip_upload_rejects_a_zip_slip_archive(test_client, monkeypatch, tm
     assert not (tmp_path.parent / "evil.csv").exists()
 
 
+# ── Import report (#32) ─────────────────────────────────────────────────────
+
+
+def test_temp_zip_upload_answers_with_a_report_of_every_file(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+    archive = _zip_with({"ida.csv": f"{_CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,1,1\n", "leeme.txt": "notas"})
+
+    response = test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(archive), "temporada.zip")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["report"] == [
+        {"file": "ida.csv", "status": "imported", "reason": "", "stored_as": "ida.csv"},
+        {"file": "leeme.txt", "status": "skipped", "reason": "Not a CSV file: ignored"},
+    ]
+
+
+def test_temp_zip_upload_rejected_answers_with_the_report_and_the_reasons(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+    archive = _zip_with(
+        {
+            "ida.csv": f"{_CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,1,1\n",
+            "rota.csv": f"{_CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,x,1\n",
+        }
+    )
+
+    response = test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(archive), "temporada.zip")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 400
+    report = {item["file"]: item for item in response.get_json()["report"]}
+    assert report["ida.csv"]["status"] == "not_imported"
+    assert report["rota.csv"]["status"] == "rejected"
+    assert report["rota.csv"]["details"][0]["row"] == 2
+
+
+def test_temp_csv_upload_has_no_report(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+
+    response = test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(f"{_CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,1,1\n".encode()), "ida.csv")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 200
+    assert "report" not in response.get_json()
+
+
 def test_the_dataset_page_shows_the_history_of_edits_with_old_and_new_values(test_client):
     user_id = _signup(test_client)
     with test_client.application.app_context():
