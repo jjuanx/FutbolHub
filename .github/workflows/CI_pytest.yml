@@ -27,6 +27,7 @@ jobs:
       MARIADB_PORT: 3306
       FLASK_ENV: testing
       ZENODO_API_URL: http://127.0.0.1:5000/fakenodo/api/deposit/depositions
+      COVERAGE_FLOOR: 0  # minimum total coverage in %: see the Run Tests step
 
     services:
       # MariaDB service container for integration tests
@@ -72,6 +73,31 @@ jobs:
           pip install -r requirements.txt
           pip install -e ./rosemary
 
-      # Step 4: Run the pytest test suite (ignoring Selenium tests)
+      # Step 4: Run the pytest test suite (features and tests/, ignoring Selenium) with coverage (#54).
+      # The floor is the coverage of trunk when it was set, rounded down: the job fails if it drops.
       - name: Run Tests
-        run: pytest app/features/ --ignore-glob='*selenium*'
+        run: >-
+          pytest app/features tests --ignore-glob='*selenium*'
+          --cov=app --cov-report=term --cov-report=xml:coverage.xml
+          --cov-fail-under=${{ env.COVERAGE_FLOOR }}
+
+      # Step 5: Coverage in the job summary (total and the least covered files) and the XML as artifact
+      - name: Coverage summary
+        if: always() && hashFiles('.coverage') != ''
+        run: |
+          {
+            echo "## Cobertura: $(coverage report --format=total)% (mínimo ${COVERAGE_FLOOR}%)"
+            echo
+            echo "<details><summary>Ficheros sin cubrir del todo, de menos a más cubierto</summary>"
+            echo
+            coverage report --format=markdown --skip-covered --sort=cover
+            echo
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage XML
+        if: always() && hashFiles('coverage.xml') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml

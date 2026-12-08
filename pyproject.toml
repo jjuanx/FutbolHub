@@ -62,3 +62,8 @@ markers = [
     "e2e: browser-driven end-to-end tests (requires the selenium grid)",
     "load: locust load tests (run via `rosemary locust`)",
 ]
+
+[tool.coverage.run]
+# What the coverage of the CI measures (#54): the application code, not its tests.
+source = ["app"]
+omit = ["*/tests/*"]
