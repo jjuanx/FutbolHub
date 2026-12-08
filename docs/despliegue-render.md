@@ -10,6 +10,11 @@ servicio para aplicar esta documentación. MariaDB está en filess.io.
 Esta tarea prepara producción; el workflow de despliegue condicionado al CI
 corresponde a la issue #9.
 
+La retirada del mecanismo antiguo y los elementos históricos conservados
+se documentan en la [decisión de #58](decisiones/2026-12-04-retirada-cd-heredado.md).
+Las alternativas de Docker para servidor propio son manuales; producción
+del equipo utiliza este servicio Render.
+
 ## 1. Base de datos
 
 En filess.io, crear una base MariaDB y guardar sus datos de conexión en el

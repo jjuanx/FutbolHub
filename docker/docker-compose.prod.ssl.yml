@@ -1,8 +1,14 @@
+# Optional manual self-hosting with TLS. Production for the team uses Render.
+# Build explicitly; this stack does not poll a registry or redeploy itself.
 services:
 
   web:
     container_name: web_app_container
-    image: <your_dockerhub_name>/uvlhub:latest
+    image: futbolhub:local
+    pull_policy: never
+    build:
+      context: ../
+      dockerfile: docker/images/Dockerfile.prod
     env_file:
       - ../.env
     # Not published to the host: nginx is the only thing that talks to the app,
@@ -51,14 +57,6 @@ services:
       - "443:443"
     depends_on:
       - web
-    restart: always
-
-  watchtower:
-    container_name: watchtower_container
-    image: containrrr/watchtower
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-    command: --cleanup --interval 120 web_app_container
     restart: always
 
   certbot:

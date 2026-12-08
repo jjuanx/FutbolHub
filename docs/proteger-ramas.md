@@ -8,6 +8,11 @@ Juan, administrador del repositorio. Requiere integrar #53 (Selenium) y #54
 activa una protección del servidor: hay que aplicarla en GitHub y verificarla.
 No se declara completada esa parte administrativa ni el ensayo remoto.
 
+Actualización del 08/12/2026: la rama incorpora `trunk` (`1e28944`),
+incluido #53. Nicolás ha aprobado #54; falta que Alejandro la actualice
+e integre. Tras esa integración se volverán a comprobar los nombres de los
+checks y el CI antes de aplicar esta política.
+
 `CD_render.yml` escucha Commits Syntax Checker, Python Lint, Pytest y
 Selenium. El script comprueba los cuatro resultados para el mismo SHA de
 main. Selenium ausente, pendiente, cancelado o rojo impide enviar el hook,
