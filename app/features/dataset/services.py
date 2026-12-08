@@ -194,6 +194,34 @@ class DataSetService(BaseService):
     def get_unsynchronized(self, current_user_id: int) -> DataSet:
         return self.repository.get_unsynchronized(current_user_id)
 
+    @staticmethod
+    def football_view(dataset) -> dict:
+        """What the football block of the dataset page shows (#20): the standings and the matches by round.
+
+        The matches are read from the CSV files of the dataset. If they
+        cannot be read, the page still opens and says so instead of the standings.
+        """
+        from app.features.dataset.standings import calculate_standings, extract_matches_from_sources
+
+        try:
+            matches = extract_matches_from_sources(dataset)
+        except (ValueError, TypeError, OSError) as exc:
+            logger.error("The results of dataset %s could not be read (%s)", dataset.id, type(exc).__name__)
+            return {"standings": [], "rounds": [], "matches": 0, "error": "The results files could not be read"}
+
+        rounds: dict[int, list] = {}
+        for match in matches:
+            rounds.setdefault(match.jornada, []).append(match)
+        return {
+            "standings": calculate_standings(matches),
+            "rounds": [
+                (jornada, sorted(rounds[jornada], key=lambda m: (m.fecha, m.local.casefold())))
+                for jornada in sorted(rounds)
+            ],
+            "matches": len(matches),
+            "error": None,
+        }
+
     def get_unsynchronized_dataset(self, current_user_id: int, dataset_id: int) -> DataSet:
         return self.repository.get_unsynchronized_dataset(current_user_id, dataset_id)
 
