@@ -23,7 +23,13 @@ from app.features.dataset.models import (
     MetadataChange,
     PublicationType,
 )
-from app.features.dataset.repositories import AuthorRepository, DataSetRepository, DSMetaDataRepository
+from app.features.dataset.repositories import (
+    AuthorRepository,
+    DataSetRepository,
+    DSDownloadRecordRepository,
+    DSMetaDataRepository,
+    DSViewRecordRepository,
+)
 from app.features.dataset.seeders import ACTIVITY_PROFILES, VIEWS_PER_DOWNLOAD, DatasetActivitySeeder
 from app.features.dataset.services import (
     MAX_ZIP_ENTRIES,
@@ -33,6 +39,7 @@ from app.features.dataset.services import (
     DOIMappingService,
     DSDownloadRecordService,
     DSMetaDataService,
+    DSStatsService,
     DSViewRecordService,
 )
 
@@ -138,6 +145,51 @@ def test_record_download_is_recorded_once_per_cookie(test_app, clean_database):
 
         service.record_download(owner, dataset.id, "cookie-b")
         assert service.count() == 2
+
+
+def test_stats_service_breaks_unique_downloads_and_visits_down_by_month(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Monthly")
+
+        for when, cookie in (
+            (datetime(2026, 9, 2, tzinfo=timezone.utc), "cookie-a"),
+            (datetime(2026, 10, 5, tzinfo=timezone.utc), "cookie-b"),
+            (datetime(2026, 10, 20, tzinfo=timezone.utc), "cookie-c"),
+        ):
+            DSDownloadRecordRepository().create(
+                user_id=None, dataset_id=dataset.id, download_date=when, download_cookie=cookie
+            )
+        DSViewRecordRepository().create(
+            user_id=None,
+            dataset_id=dataset.id,
+            view_date=datetime(2026, 11, 1, tzinfo=timezone.utc),
+            view_cookie="cookie-v",
+        )
+
+        assert DSStatsService().get_stats(dataset.id) == {
+            "downloads": {"total": 3, "by_month": {"2026-09": 1, "2026-10": 2}},
+            "views": {"total": 1, "by_month": {"2026-11": 1}},
+        }
+
+
+def test_dataset_counters_rise_with_unique_downloads_and_views(test_app, clean_database):
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner, title="Counted")
+        assert dataset.get_downloads_count() == 0
+        assert dataset.get_views_count() == 0
+
+        DSDownloadRecordService().record_download(owner, dataset.id, "cookie-a")
+        assert dataset.get_downloads_count() == 1
+
+        # The same browser downloading again is not a new unique download.
+        DSDownloadRecordService().record_download(owner, dataset.id, "cookie-a")
+        assert dataset.get_downloads_count() == 1
+
+        with test_app.test_request_context("/", headers={"Cookie": "view_cookie=view-a"}):
+            DSViewRecordService().create_cookie(dataset)
+        assert dataset.get_views_count() == 1
 
 
 def test_create_cookie_registers_a_single_view_per_cookie(test_app, clean_database):
@@ -996,6 +1048,129 @@ def test_save_temp_zip_rejects_an_uploaded_archive_over_the_size_limit(test_app,
 
         assert (result["status"], result["code"]) == ("error", 400)
         assert "too large" in result["message"]
+
+
+# --------------------------------------------------------------------------
+# Import report (#32): what happened to each file of a ZIP, and why
+# --------------------------------------------------------------------------
+
+
+def _by_file(result):
+    return {item["file"]: item for item in result["report"]}
+
+
+def test_zip_report_lists_every_file_with_its_outcome(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        service = DataSetService()
+        assert service.save_temp_csv(_csv_upload("ida.csv"), owner)["filename"] == "ida.csv"
+
+        result = service.save_temp_zip(
+            _zip_upload({"datos/ida.csv": CSV_IDA, "vuelta.csv": CSV_VUELTA, "leeme.txt": "notas", ".DS_Store": b"x"}),
+            owner,
+        )
+
+        report = _by_file(result)
+        assert list(report) == ["datos/ida.csv", "vuelta.csv", "leeme.txt"]  # the hidden file is not listed
+        assert (report["datos/ida.csv"]["status"], report["datos/ida.csv"]["stored_as"]) == ("imported", "ida (1).csv")
+        assert (report["vuelta.csv"]["status"], report["vuelta.csv"]["stored_as"]) == ("imported", "vuelta.csv")
+        assert report["leeme.txt"]["status"] == "skipped"
+        assert report["leeme.txt"]["reason"] == "Not a CSV file: ignored"
+
+
+def test_zip_report_gives_the_row_and_reason_of_an_invalid_csv_and_marks_the_valid_ones_as_not_imported(
+    test_app, clean_database, monkeypatch, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        broken = f"{CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,x,1\n"
+
+        result = DataSetService().save_temp_zip(
+            _zip_upload({"ida.csv": CSV_IDA, "jornada/rota.csv": broken, "leeme.txt": "notas"}), owner
+        )
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        report = _by_file(result)
+        assert report["ida.csv"]["status"] == "not_imported"
+        assert "rejected as a whole" in report["ida.csv"]["reason"]
+        assert report["leeme.txt"]["status"] == "skipped"
+        rejected = report["jornada/rota.csv"]
+        assert rejected["status"] == "rejected"
+        assert rejected["reason"].startswith("Not a valid results CSV")
+        assert rejected["details"][0]["row"] == 2
+        assert rejected["details"][0]["message"]
+        assert not os.path.isdir(owner.temp_folder())
+
+
+def test_zip_report_lists_every_dangerous_file_not_only_the_first(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        buffer = BytesIO()
+        with ZipFile(buffer, "w") as archive:
+            for name, content in {"ida.csv": CSV_IDA, "../evil.csv": CSV_VUELTA, "/etc/otro.csv": CSV_VUELTA}.items():
+                info = ZipInfo("entry")
+                info.filename = name
+                archive.writestr(info, content)
+            link = ZipInfo("enlace.csv")
+            link.external_attr = 0o120777 << 16  # S_IFLNK
+            archive.writestr(link, "/etc/passwd")
+
+        result = DataSetService().save_temp_zip(_zip_upload(buffer.getvalue()), owner)
+
+        assert "unsafe path" in result["message"]
+        report = _by_file(result)
+        assert report["../evil.csv"]["status"] == report["/etc/otro.csv"]["status"] == "rejected"
+        assert "zip slip" in report["../evil.csv"]["reason"]
+        assert report["enlace.csv"]["status"] == "rejected"
+        assert "Symbolic links" in report["enlace.csv"]["reason"]
+        assert report["ida.csv"]["status"] == "not_imported"
+        assert not os.path.isdir(owner.temp_folder())
+
+
+def test_zip_report_blames_the_file_whose_name_is_too_long(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        long_name = "x" * 117 + ".csv"
+        assert len(long_name) == 121
+
+        result = DataSetService().save_temp_zip(_zip_upload({"ida.csv": CSV_IDA, long_name: CSV_VUELTA}), owner)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        report = _by_file(result)
+        assert (report[long_name]["status"], report[long_name]["reason"]) == ("rejected", "The file name is too long")
+        assert report["ida.csv"]["status"] == "not_imported"
+        assert not os.path.isdir(owner.temp_folder())
+
+
+def test_zip_report_of_a_zip_without_csv_lists_what_was_skipped(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+
+        result = DataSetService().save_temp_zip(_zip_upload({"leeme.txt": "notas", "datos/mapa.png": b"x"}), owner)
+
+        assert result["message"] == "The ZIP does not contain any CSV file"
+        assert [(item["file"], item["status"]) for item in result["report"]] == [
+            ("leeme.txt", "skipped"),
+            ("datos/mapa.png", "skipped"),
+        ]
+
+
+def test_zip_problems_of_the_archive_itself_have_no_report(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        service = DataSetService()
+
+        not_a_zip = service.save_temp_zip(_zip_upload(b"esto no es un zip"), owner)
+        too_many = service.save_temp_zip(_zip_upload({f"j{n}.csv": CSV_IDA for n in range(MAX_ZIP_ENTRIES + 1)}), owner)
+
+        assert "report" not in not_a_zip
+        assert "report" not in too_many
 
 
 def test_an_edit_logs_each_changed_field_with_who_when_and_the_old_and_new_values(test_app, clean_database):

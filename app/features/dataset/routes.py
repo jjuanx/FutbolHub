@@ -105,7 +105,7 @@ def upload():
     else:
         result = dataset_service.save_temp_uvl(file, current_user)
     payload = {"message": result["message"]}
-    for key in ("filename", "filenames", "skipped", "errors"):
+    for key in ("filename", "filenames", "skipped", "errors", "report"):
         if key in result:
             payload[key] = result[key]
     return jsonify(payload), result["code"]

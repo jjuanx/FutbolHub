@@ -13,7 +13,13 @@ import pytest
 
 from app.features.auth.repositories import UserRepository
 from app.features.dataset.models import PublicationType
-from app.features.dataset.repositories import DataSetRepository, DOIMappingRepository, DSMetaDataRepository
+from app.features.dataset.repositories import (
+    DataSetRepository,
+    DOIMappingRepository,
+    DSDownloadRecordRepository,
+    DSMetaDataRepository,
+    DSViewRecordRepository,
+)
 from app.features.featuremodel.repositories import FeatureModelRepository, FMMetaDataRepository
 from app.features.hubfile.repositories import HubfileRepository
 
@@ -105,6 +111,57 @@ def test_unsynchronized_dataset_page_404s_once_the_dataset_has_a_doi(test_client
         dataset_id = _make_dataset(user_id, title="Published", doi="10.1234/published").id
 
     assert test_client.get(f"/dataset/unsynchronized/{dataset_id}/").status_code == 404
+
+
+def test_stats_endpoint_breaks_downloads_and_visits_down_by_month(test_client):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Stats", doi="10.1234/stats").id
+        for when, cookie in (
+            (datetime(2026, 9, 2, tzinfo=timezone.utc), "cookie-a"),
+            (datetime(2026, 10, 5, tzinfo=timezone.utc), "cookie-b"),
+        ):
+            DSDownloadRecordRepository().create(
+                user_id=None, dataset_id=dataset_id, download_date=when, download_cookie=cookie
+            )
+        DSViewRecordRepository().create(
+            user_id=None,
+            dataset_id=dataset_id,
+            view_date=datetime(2026, 10, 9, tzinfo=timezone.utc),
+            view_cookie="cookie-v",
+        )
+
+    response = test_client.get(f"/api/v1/datasets/{dataset_id}/stats")
+    assert response.status_code == 200
+    assert response.get_json() == {
+        "downloads": {"total": 2, "by_month": {"2026-09": 1, "2026-10": 1}},
+        "views": {"total": 1, "by_month": {"2026-10": 1}},
+    }
+
+    missing = test_client.get(f"/api/v1/datasets/{dataset_id + 999}/stats")
+    assert missing.status_code == 404
+    assert missing.get_json() == {"message": "DataSet not found"}
+
+
+def test_downloads_and_views_show_on_the_api_and_count_each_browser_once(test_client):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset_id = _make_dataset(user_id, title="Counted", doi="10.1234/counted").id
+
+    # The download and the visit set cookies, so the test client keeps the same browser for every request.
+    before = test_client.get(f"/api/v1/datasets/{dataset_id}").get_json()
+    assert (before["downloads"], before["views"]) == (0, 0)
+
+    assert test_client.get(f"/dataset/download/{dataset_id}").status_code == 200
+    assert test_client.get("/doi/10.1234/counted/").status_code == 200
+    after = test_client.get(f"/api/v1/datasets/{dataset_id}").get_json()
+    assert (after["downloads"], after["views"]) == (1, 1)
+
+    # Same browser again: the counters stay at one unique download and one unique visit.
+    test_client.get(f"/dataset/download/{dataset_id}")
+    test_client.get("/doi/10.1234/counted/")
+    again = test_client.get(f"/api/v1/datasets/{dataset_id}").get_json()
+    assert (again["downloads"], again["views"]) == (1, 1)
 
 
 def test_doi_landing_page_renders_the_dataset_and_sets_a_view_cookie(test_client):
@@ -653,6 +710,64 @@ def test_temp_zip_upload_rejects_a_zip_slip_archive(test_client, monkeypatch, tm
     assert response.status_code == 400
     assert "unsafe path" in response.get_json()["message"]
     assert not (tmp_path.parent / "evil.csv").exists()
+
+
+# ── Import report (#32) ─────────────────────────────────────────────────────
+
+
+def test_temp_zip_upload_answers_with_a_report_of_every_file(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+    archive = _zip_with({"ida.csv": f"{_CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,1,1\n", "leeme.txt": "notas"})
+
+    response = test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(archive), "temporada.zip")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["report"] == [
+        {"file": "ida.csv", "status": "imported", "reason": "", "stored_as": "ida.csv"},
+        {"file": "leeme.txt", "status": "skipped", "reason": "Not a CSV file: ignored"},
+    ]
+
+
+def test_temp_zip_upload_rejected_answers_with_the_report_and_the_reasons(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+    archive = _zip_with(
+        {
+            "ida.csv": f"{_CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,1,1\n",
+            "rota.csv": f"{_CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,x,1\n",
+        }
+    )
+
+    response = test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(archive), "temporada.zip")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 400
+    report = {item["file"]: item for item in response.get_json()["report"]}
+    assert report["ida.csv"]["status"] == "not_imported"
+    assert report["rota.csv"]["status"] == "rejected"
+    assert report["rota.csv"]["details"][0]["row"] == 2
+
+
+def test_temp_csv_upload_has_no_report(test_client, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _signup(test_client)
+
+    response = test_client.post(
+        "/dataset/file/upload",
+        data={"file": (io.BytesIO(f"{_CSV_HEADER}\n1,2024-08-15,Athletic,Getafe,1,1\n".encode()), "ida.csv")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 200
+    assert "report" not in response.get_json()
 
 
 def test_the_dataset_page_shows_the_history_of_edits_with_old_and_new_values(test_client):

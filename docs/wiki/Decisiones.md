@@ -172,6 +172,13 @@ Esta página recoge de forma cronológica todas las decisiones técnicas, arquit
 
 ---
 
+### 02/12/2026 — Contadores de descargas y visitas: únicos por navegador (#43)
+- **Decisión:** el contador de descargas y el de visitas de un dataset cuentan **únicos**: una vez por cada par (usuario o anónimo, cookie del navegador). Se muestran en la página del dataset, en Explore y en `/api/v1/datasets`.
+- **Motivo:** `DSDownloadRecordService` y `DSViewRecordService` ya registraban una fila por esa combinación. Contar todas las descargas dejaría que un mismo navegador subiera el contador con recargas, y el contador no reflejaría cuántas personas han descargado el dataset.
+- **Consecuencia:** quien borra las cookies o cambia de navegador vuelve a contar. Es el mismo criterio que ya usaban los ficheros (`HubfileDownloadRecord`, `HubfileViewRecord`).
+
+---
+
 ### 04/12/2026 — Entrega 0.2.0
 - **Decisión:** Traer `main` a `trunk` (f64bf82, sin cambios de contenido), llevar `trunk` a `main` (fc64fb2), etiquetar `0.2.0` y publicar la [release 0.2.0](https://github.com/jjuanx/FutbolHub/releases/tag/0.2.0). Incluye lo integrado en `trunk` desde 0.1.0: Render y CD (#8, #9, #51), fakenodo (#26–#29), dominio de fútbol (#15, #16, #18, #19, #23, #25, #30), versiones y metadatos (#33, #37–#39), búsqueda (#21, #40–#42) y proceso (#49, #50). CI de `main` en verde (Commits, Lint, Pytest y `node --test`).
 - **Retraso:** el hito era el 30/11; la entrega dependía de #8 y #9, que se integraron entre el 03/12 y el 04/12.
