@@ -83,5 +83,6 @@ El workflow [`.github/workflows/CI_load.yml`](../.github/workflows/CI_load.yml) 
 - **Disparadores:**
   - **Manual (`workflow_dispatch`):** permite ajustar `users`, `spawn_rate`, `run_time`, `max_failure_rate` y `max_p95_ms` desde la pestaña *Actions* de GitHub.
   - **Semanal (`schedule`):** todos los lunes a las 06:00 UTC (`0 6 * * 1`).
+  - *Nota:* en GitHub Actions, tanto el botón manual (`workflow_dispatch`) como la programación semanal (`schedule`) se activan únicamente una vez que `.github/workflows/CI_load.yml` llega a la rama por defecto (`main`).
 - **Umbrales por defecto:** falla el workflow si la tasa de errores supera el **1.0 %**, si la latencia **p95** supera los **2000 ms**, o si no se registró ninguna petición.
 - **Artefactos:** sube `locust_report_*.csv` y `server.log` para inspeccionar los resultados tras cada ejecución.

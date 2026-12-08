@@ -50,6 +50,8 @@ jobs:
       MARIADB_PORT: 3306
       FLASK_ENV: development
       FLASK_APP: app
+      PYTHONPATH: ${{ github.workspace }}
+      WORKING_DIR: ${{ github.workspace }}/
       DOMAIN: 127.0.0.1:5000
       ZENODO_API_URL: http://127.0.0.1:5000/fakenodo/api/deposit/depositions
 
@@ -106,6 +108,7 @@ jobs:
 
       - name: Run Locust headless smoke test
         env:
+          WORKING_DIR: ''
           USERS: ${{ inputs.users || '5' }}
           SPAWN_RATE: ${{ inputs.spawn_rate || '2' }}
           RUN_TIME: ${{ inputs.run_time || '20s' }}

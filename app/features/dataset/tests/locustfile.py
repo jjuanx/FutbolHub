@@ -52,17 +52,29 @@ class DatasetBehavior(TaskSet):
         self.football_dois = list(FALLBACK_FOOTBALL_DOIS)
         self.football_file_ids = []
         self.download_dataset_ids = list(FALLBACK_DATASET_IDS)
-        self.login()
+        logged_in = self.login()
         self.discover_catalog()
+        # Garantiza en smokes cortos que cada flujo clave (página, descargas y subidas CSV/ZIP)
+        # se ejecuta al menos una vez antes de pasar al bucle de tareas aleatorias.
+        self.view_football_dataset_page()
+        self.download_dataset_zip()
+        self.download_football_csv_file()
+        if logged_in:
+            self.upload_football_csv()
+            self.upload_football_zip()
 
-    def login(self):
-        response = self.client.get("/login", name="/login [GET]")
-        try:
-            csrf_token = get_csrf_token(response)
-        except ValueError:
-            return
+    def login(self) -> bool:
+        with self.client.get("/login", name="/login [GET]", catch_response=True) as response:
+            if response.status_code != 200:
+                response.failure(f"Login form failed: {response.status_code}")
+                return False
+            try:
+                csrf_token = get_csrf_token(response)
+            except ValueError:
+                response.failure("CSRF token missing on /login")
+                return False
 
-        self.client.post(
+        with self.client.post(
             "/login",
             name="/login [POST]",
             data={
@@ -70,7 +82,12 @@ class DatasetBehavior(TaskSet):
                 "password": SEEDED_PASSWORD,
                 "csrf_token": csrf_token,
             },
-        )
+            catch_response=True,
+        ) as response:
+            if response.status_code != 200 or response.url.rstrip("/").endswith("/login"):
+                response.failure(f"Login rejected or stayed on /login (status={response.status_code})")
+                return False
+        return True
 
     def discover_catalog(self):
         """Descubre datasets de fútbol y sus ficheros CSV a partir de los datos sembrados."""
@@ -121,8 +138,8 @@ class DatasetBehavior(TaskSet):
     @task(3)
     def list_own_datasets(self):
         with self.client.get("/dataset/list", name="/dataset/list", catch_response=True) as response:
-            if response.status_code != 200:
-                response.failure(f"Dataset list failed: {response.status_code}")
+            if response.status_code != 200 or "/login" in response.url:
+                response.failure(f"Dataset list failed or redirected to login: {response.status_code}")
 
     @task(2)
     def api_list_and_stats(self):
@@ -164,8 +181,8 @@ class DatasetBehavior(TaskSet):
     @task(2)
     def open_upload_form(self):
         with self.client.get("/dataset/upload", name="/dataset/upload [GET]", catch_response=True) as response:
-            if response.status_code != 200:
-                response.failure(f"Upload form failed: {response.status_code}")
+            if response.status_code != 200 or "/login" in response.url:
+                response.failure(f"Upload form failed or redirected to login: {response.status_code}")
 
     @task(2)
     def upload_football_csv(self):
@@ -179,7 +196,7 @@ class DatasetBehavior(TaskSet):
             name="/dataset/file/upload [CSV]",
             catch_response=True,
         ) as response:
-            if response.status_code != 200:
+            if response.status_code != 200 or "/login" in response.url:
                 response.failure(f"CSV upload failed: {response.status_code}")
                 return
             try:
@@ -208,7 +225,7 @@ class DatasetBehavior(TaskSet):
             name="/dataset/file/upload [ZIP]",
             catch_response=True,
         ) as response:
-            if response.status_code != 200:
+            if response.status_code != 200 or "/login" in response.url:
                 response.failure(f"ZIP upload failed: {response.status_code}")
                 return
             try:
