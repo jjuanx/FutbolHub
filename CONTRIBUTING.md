@@ -325,6 +325,30 @@ rosemary coverage --html
 rosemary coverage --unit
 ```
 
+`rosemary coverage` necesita la base de datos de pruebas para los tests de
+repositorio, servicio e integración. Para medir exactamente lo mismo que el CI:
+
+```bash
+pytest app/features tests --ignore-glob='*selenium*' --cov=app --cov-report=term
+```
+
+### Cobertura en el CI
+
+El job de **Pytest** (`CI_pytest.yml`) ejecuta `app/features` y `tests/` con
+cobertura en cada push, en cualquier rama:
+
+- El porcentaje total y los ficheros que no están cubiertos del todo, de menos a
+  más cubierto, salen en el **resumen del job** (pestaña *Summary* de la
+  ejecución en *Actions*).
+- El informe completo se publica como artefacto `coverage-xml`
+  (`coverage.xml`).
+- El job **falla si la cobertura total baja del mínimo** `COVERAGE_FLOOR`
+  (93 %: la de `trunk` al fijarlo, 93,79 %, redondeada hacia abajo). Si una
+  rama lo baja, se añaden pruebas en la rama; el mínimo solo se cambia con una
+  issue que lo justifique, y si la cobertura sube se puede subir con él.
+- La cobertura mide el código de `app/` sin sus pruebas (`[tool.coverage.run]`
+  en `pyproject.toml`).
+
 ### Cómo interpretarla en la revisión
 
 La cobertura **no es un objetivo numérico** (no pedimos "90 %"), sino una
