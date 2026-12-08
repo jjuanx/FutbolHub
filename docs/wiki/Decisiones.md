@@ -1,8 +1,8 @@
 # Decisiones del Equipo — FutbolHub
 
-### 04/12/2026 — Propuesta de ranking de datasets en tendencia (#45)
+### 04/12/2026 — Ranking de datasets en tendencia (#45; aprobado el 08/12)
 
-- **Propuesta de Manuel:** ordenar datasets publicados de ambos tipos por
+- **Decisión de Manuel, aprobada por Juan María el 08/12/2026:** ordenar datasets publicados de ambos tipos por
   descargas o visitas registradas en ventanas móviles de 7/30 días UTC,
   límites inclusivos y desempate por id ascendente. Se mantiene la semántica
   de registros únicos usada por #43/#44, con ambas métricas en cada resultado.
@@ -10,8 +10,9 @@
   autores se precargan para la portada de #46. Se usan módulos separados para
   facilitar la integración de #43 y #44.
 - **Validación:** 30 pruebas locales y 100 % de cobertura del código nuevo.
-  Actualizada con `trunk` (`c869d5a`) el 04/12/2026; pendiente de
-  revisión de Juan y del CI de la actualización antes de integrar. Véase la
+  Revisión favorable sobre `dd8c113`; actualizada con `trunk` (`32c3aef`)
+  el 08/12/2026, sin conflictos y pendiente del CI de la combinación antes
+  de integrar. Véase la
   [interfaz y criterios del ranking](../ranking-tendencias.md).
 
 ### 29/11/2026 — Conexión configurable del hub con Fakenodo (#29)
