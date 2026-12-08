@@ -1,6 +1,7 @@
 # Retirada de los restos del despliegue heredado (#58)
 
-Fecha: 04/12/2026. Responsable: Manuel. Revisor previsto: Alejandro.
+Fecha: 04/12/2026. Responsable: Manuel. Aprobada por Juan María el 08/12/2026
+sobre `e720f15` (revisor previsto inicialmente: Alejandro).
 Amplía la decisión de [#7](2026-11-21-despliegue-render.md).
 
 ## Qué se retira
@@ -99,8 +100,12 @@ Actualización con `trunk` (`c869d5a`): se conservan #29/#38/#39. Otras 13
 pruebas HTTP de public pasan y se vuelve a construir la imagen de Render
 (id `6422a0c4a517`). En la base local ya existente se aplica `003 → 004`,
 arranca en producción y se comprueban de nuevo portada/salud 200 y ruta
-retirada 404. La revisión de Alejandro y el CI de esta actualización siguen
-siendo requisitos antes de integrar.
+retirada 404. Juan María aprobó esta versión el 08/12/2026.
+
+Para integrar se trae `trunk` (`e1c70e3`), que ya incluye importación de GitHub,
+Selenium, pruebas de carga y el ranking. Se conservan ambas entradas de la
+wiki y se asigna D-13 a esta retirada, manteniendo D-12 para la entrega.
+La integración queda condicionada al CI y las pruebas de esta combinación.
 
 La instancia de comprobación se ha detenido. Ninguna de estas operaciones
 despliega en el servicio remoto ni requiere credenciales de producción.
