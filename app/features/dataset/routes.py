@@ -105,7 +105,21 @@ def upload():
     else:
         result = dataset_service.save_temp_uvl(file, current_user)
     payload = {"message": result["message"]}
-    for key in ("filename", "filenames", "skipped", "errors"):
+    for key in ("filename", "filenames", "skipped", "errors", "report"):
+        if key in result:
+            payload[key] = result[key]
+    return jsonify(payload), result["code"]
+
+
+@dataset_bp.route("/dataset/file/github", methods=["POST"])
+@login_required
+def import_github():
+    data = request.get_json(silent=True) or {}
+    result = dataset_service.import_github_repository(
+        data.get("url"), data.get("branch"), data.get("folder"), current_user
+    )
+    payload = {"message": result["message"]}
+    for key in ("filenames", "errors", "report"):
         if key in result:
             payload[key] = result[key]
     return jsonify(payload), result["code"]

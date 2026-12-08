@@ -40,10 +40,11 @@ no vacía ni cambia la base de desarrollo durante la prueba.
 
 ## Dependencia y revisión
 
-La rama `46-portada-tendencias` se prepara sobre `45-ranking-tendencias`,
-actualizada con `trunk` (`c869d5a`). Primero se necesita la revisión de Juan
-y la integración de #45. Después se actualizará esta rama con trunk y se
-validará su CI completo antes de pedir la integración de #46. La comprobación
-de trazabilidad del equipo exige que los commits de #45 ya estén en trunk.
+La #45 fue aprobada por Juan María el 08/12/2026 e integrada en `trunk`
+mediante `e1c70e3`. Esta rama incorpora esa integración y los cambios de
+Selenium de #53, importación de GitHub y pruebas de carga de #55.
 
-No se declara aprobada ni integrada la #45 o la #46 con esta implementación.
+La dependencia del ranking ya está integrada: los commits ajenos de #45
+pertenecen ahora a `trunk`, como exige el control de trazabilidad. Se ejecuta
+el CI completo de esta combinación, incluido el e2e de la sección, antes de
+pedir la revisión de #46. La portada no está aprobada ni integrada todavía.

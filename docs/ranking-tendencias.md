@@ -58,8 +58,8 @@ puedan integrar sus cambios en `services.py` y `repositories.py` sin solapar
 los bloques del ranking. No requiere métodos nuevos de esas dos ramas:
 la dependencia de #45 es #16, que ya está integrada.
 
-Los criterios de ventana, desempate y publicación quedan propuestos para la
-revisión de Juan, responsable de #43/#44 y revisor de #45.
+Los criterios de ventana, desempate y publicación fueron aprobados por Juan
+María en la revisión de #45 del 08/12/2026, sobre `dd8c113`.
 
 ## Validación
 
@@ -77,5 +77,6 @@ ambas métricas, ambas ventanas, registros dentro/fuera y en sus extremos,
 fechas futuras, zona horaria, falta de actividad, borradores, límites de
 resultados, empates, UVL/fútbol y carga de título/autores.
 
-La tarea queda pendiente de CI completo y revisión de otro miembro antes de
-integrar en `trunk`.
+La revisión de Juan María del 08/12/2026 es favorable. Se ha actualizado la
+rama con `trunk` (`32c3aef`), sin conflictos; la integración queda condicionada
+a que las comprobaciones de esa combinación terminen en verde.
