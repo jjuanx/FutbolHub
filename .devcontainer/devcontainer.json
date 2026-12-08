@@ -6,7 +6,10 @@
   "runServices": [
     "web",
     "db",
-    "nginx"
+    "nginx",
+    "selenium-hub",
+    "selenium-chrome",
+    "selenium-firefox"
   ],
   "forwardPorts": [
     5000,
