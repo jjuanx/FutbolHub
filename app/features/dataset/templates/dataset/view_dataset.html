@@ -210,6 +210,9 @@
 
         </div>
 
+        {% if football %}
+        {% include "dataset/_football_block.html" %}
+        {% else %}
         <div class="card">
 
             <div class="card-body">
@@ -251,6 +254,7 @@
             </div>
 
         </div>
+        {% endif %}
 
 
     </div>
@@ -263,7 +267,7 @@
 
                 <div class="row">
                     <div class="col-12 d-flex justify-content-between align-items-center">
-                        <h4 style="margin-bottom: 0px">UVL models</h4>
+                        <h4 style="margin-bottom: 0px">{% if football %}Results files{% else %}UVL models{% endif %}</h4>
                         <h4 style="margin-bottom: 0px;"><span class="badge bg-dark">{{ dataset.get_files_count() }}</span></h4>
                     </div>
                 </div>
@@ -272,6 +276,27 @@
             </div>
             
 
+            {% if football %}
+            {% for file in dataset.files() %}
+            <div class="list-group-item results-file">
+                <div class="row">
+                    <div class="col-12">
+                        <i data-feather="file-text"></i> {{ file.name }}
+                        <br>
+                        <small class="text-muted">({{ file.get_formatted_size() }})</small>
+                    </div>
+                    <div class="col-12 text-end">
+                        <button onclick="viewFile('{{ file.id }}')" class="btn btn-outline-secondary btn-sm" style="border-radius: 5px;">
+                            <i data-feather="eye"></i> View
+                        </button>
+                        <a href="{{ url_for('hubfile.download_file', file_id=file.id) }}" class="btn btn-primary btn-sm" style="border-radius: 5px;">
+                            <i data-feather="download"></i> CSV
+                        </a>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+            {% else %}
             {% for feature_model in dataset.feature_models %}
                 {% for file in feature_model.files %}
                     <div class="list-group-item">
@@ -348,6 +373,7 @@
                     </div>
                 {% endfor %}
             {% endfor %}
+            {% endif %}
         </div>
         
         
