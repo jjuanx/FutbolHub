@@ -500,39 +500,218 @@
                     <div id="csv-dropzone-text"></div>
                 </form>
 
+                <div class="card mt-3 mb-2">
+                    <div class="card-body">
+                        <h5 class="card-title mb-1">Or import them from a public GitHub repository</h5>
+                        <p class="text-muted mb-2">
+                            The CSV files of the repository are checked like the ones you upload.
+                            Branch and folder are optional: without them, the default branch and the whole repository.
+                        </p>
+                        <div class="row g-2">
+                            <div class="col-lg-6 col-12">
+                                <input type="url" class="form-control" id="github_url" maxlength="300"
+                                       placeholder="https://github.com/owner/repository" aria-label="GitHub repository URL">
+                            </div>
+                            <div class="col-lg-2 col-6">
+                                <input type="text" class="form-control" id="github_branch" maxlength="200"
+                                       placeholder="Branch" aria-label="Branch">
+                            </div>
+                            <div class="col-lg-2 col-6">
+                                <input type="text" class="form-control" id="github_folder" maxlength="200"
+                                       placeholder="Folder" aria-label="Folder">
+                            </div>
+                            <div class="col-lg-2 col-12">
+                                <button type="button" class="btn btn-outline-primary w-100" id="github_import_button">Import</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="text-danger mt-2" id="csv-alerts" style="display: none"></div>
+
+                <div class="mt-3" id="import-report" style="display: none"></div>
+
+                <script>
+                    // Report of a ZIP import (#32): what happened to each file of the archive and why.
+                    const REPORT_STATUS = {
+                        imported: {label: 'Imported', badge: 'bg-success'},
+                        skipped: {label: 'Skipped', badge: 'bg-secondary'},
+                        rejected: {label: 'Rejected', badge: 'bg-danger'},
+                        not_imported: {label: 'Not imported', badge: 'bg-warning text-dark'}
+                    };
+
+                    function clearImportReport() {
+                        let box = document.getElementById('import-report');
+                        box.innerHTML = '';
+                        box.style.display = 'none';
+                    }
+
+                    // ``response`` is the answer of the server: its ``message`` and its ``report``, one entry per file.
+                    function renderImportReport(source, response) {
+                        let box = document.getElementById('import-report');
+                        let report = response.report || [];
+                        let counts = {};
+                        report.forEach(function (item) {
+                            counts[item.status] = (counts[item.status] || 0) + 1;
+                        });
+
+                        box.innerHTML = '';
+                        let title = document.createElement('h5');
+                        title.textContent = 'Import report: ' + source;
+                        box.appendChild(title);
+
+                        let summary = document.createElement('p');
+                        summary.id = 'import-report-summary';
+                        summary.className = 'mb-2';
+                        let parts = Object.keys(REPORT_STATUS)
+                            .filter(function (status) { return counts[status]; })
+                            .map(function (status) { return counts[status] + ' ' + REPORT_STATUS[status].label.toLowerCase(); });
+                        summary.textContent = (response.message || '') + (parts.length ? ' (' + parts.join(', ') + ')' : '');
+                        box.appendChild(summary);
+
+                        let table = document.createElement('table');
+                        table.className = 'table table-sm align-middle';
+                        table.id = 'import-report-table';
+                        let head = table.createTHead().insertRow();
+                        ['File', 'Result', 'Reason'].forEach(function (text) {
+                            let th = document.createElement('th');
+                            th.textContent = text;
+                            head.appendChild(th);
+                        });
+                        let body = table.createTBody();
+                        report.forEach(function (item) {
+                            let status = REPORT_STATUS[item.status] || {label: item.status, badge: 'bg-secondary'};
+                            let row = body.insertRow();
+                            row.setAttribute('data-status', item.status);
+                            row.setAttribute('data-file', item.file);
+
+                            let fileCell = row.insertCell();
+                            fileCell.textContent = item.file;
+                            if (item.stored_as && item.stored_as !== item.file.split('/').pop()) {
+                                let note = document.createElement('div');
+                                note.className = 'small text-muted';
+                                note.textContent = 'saved as ' + item.stored_as;
+                                fileCell.appendChild(note);
+                            }
+
+                            let badge = document.createElement('span');
+                            badge.className = 'badge ' + status.badge;
+                            badge.textContent = status.label;
+                            row.insertCell().appendChild(badge);
+
+                            let reasonCell = row.insertCell();
+                            reasonCell.textContent = item.reason || '';
+                            if (item.details && item.details.length) {
+                                let list = document.createElement('ul');
+                                list.className = 'small mb-0';
+                                item.details.forEach(function (detail) {
+                                    let li = document.createElement('li');
+                                    li.textContent = 'Row ' + detail.row + (detail.column ? ', column ' + detail.column : '') + ': ' + detail.message;
+                                    list.appendChild(li);
+                                });
+                                reasonCell.appendChild(list);
+                            }
+                        });
+                        box.appendChild(table);
+                        box.style.display = 'block';
+                    }
+                </script>
 
                 <ul class="mt-2" id="csv-file-list"></ul>
 
                 <script>
+                    let csvList = document.getElementById('csv-file-list');
+                    let csvAlerts = document.getElementById('csv-alerts');
+
+                    function showCsvError(title, details) {
+                        let block = document.createElement('div');
+                        let head = document.createElement('p');
+                        head.className = 'mb-0';
+                        head.textContent = title;
+                        block.appendChild(head);
+                        details.forEach(function (detail) {
+                            let line = document.createElement('p');
+                            line.className = 'mb-0 ms-3';
+                            line.textContent = detail;
+                            block.appendChild(line);
+                        });
+                        csvAlerts.appendChild(block);
+                        csvAlerts.style.display = 'block';
+                    }
+
+                    function clearCsvAlerts() {
+                        csvAlerts.innerHTML = '';
+                        csvAlerts.style.display = 'none';
+                    }
+
+                    // The messages of an error answer: one per problem of a CSV (with its file, row and column), or the message.
+                    function csvErrorDetails(response) {
+                        let details = [];
+                        if (response && Array.isArray(response.errors)) {
+                            response.errors.forEach(function (e) {
+                                details.push((e.file ? e.file + ', ' : '') + 'row ' + e.row + (e.column ? ', column ' + e.column : '') + ': ' + e.message);
+                            });
+                        } else if (response && response.message) {
+                            details.push(response.message);
+                        } else if (typeof response === 'string') {
+                            details.push(response);
+                        }
+                        return details;
+                    }
+
+                    // One list item per stored CSV, with the hidden field of the form and its delete button.
+                    // ``onAllRemoved`` runs when the user has deleted all the files of this upload.
+                    function addCsvItems(names, onAllRemoved) {
+                        let remaining = names.length;
+                        show_upload_dataset();
+                        names.forEach(function (storedName) {
+                            let listItem = document.createElement('li');
+                            let name = document.createElement('h4');
+                            name.textContent = storedName;
+                            listItem.appendChild(name);
+
+                            let hidden = document.createElement('input');
+                            hidden.type = 'hidden';
+                            hidden.name = 'results_files-' + generateIncrementalId() + '-filename';
+                            hidden.value = storedName;
+                            listItem.appendChild(hidden);
+
+                            let removeButton = document.createElement('button');
+                            removeButton.type = 'button';
+                            removeButton.textContent = 'Delete file';
+                            removeButton.classList.add('btn', 'btn-outline-danger', 'btn-sm');
+                            removeButton.addEventListener('click', function () {
+                                csvList.removeChild(listItem);
+                                remaining -= 1;
+                                if (remaining === 0 && onAllRemoved) {
+                                    onAllRemoved();
+                                }
+
+                                let xhr = new XMLHttpRequest();
+                                xhr.open('POST', '/dataset/file/delete', true);
+                                xhr.setRequestHeader('Content-Type', 'application/json');
+                                xhr.onload = function () {
+                                    if (csvList.children.length === 0) {
+                                        document.getElementById('upload_dataset').style.display = 'none';
+                                        clean_upload_errors();
+                                    }
+                                };
+                                xhr.send(JSON.stringify({file: storedName}));
+                            });
+                            listItem.appendChild(removeButton);
+                            csvList.appendChild(listItem);
+                        });
+                    }
+
                     Dropzone.options.csvDropzone = {
                         url: "/dataset/file/upload",
                         paramName: 'file',
                         maxFilesize: 20,
                         acceptedFiles: '.csv,.zip',
                         init: function () {
-                            let csvList = document.getElementById('csv-file-list');
-                            let csvAlerts = document.getElementById('csv-alerts');
-
-                            function showCsvError(title, details) {
-                                let block = document.createElement('div');
-                                let head = document.createElement('p');
-                                head.className = 'mb-0';
-                                head.textContent = title;
-                                block.appendChild(head);
-                                details.forEach(function (detail) {
-                                    let line = document.createElement('p');
-                                    line.className = 'mb-0 ms-3';
-                                    line.textContent = detail;
-                                    block.appendChild(line);
-                                });
-                                csvAlerts.appendChild(block);
-                                csvAlerts.style.display = 'block';
-                            }
-
                             this.on('addedfile', function (file) {
-                                csvAlerts.innerHTML = '';
-                                csvAlerts.style.display = 'none';
+                                clearCsvAlerts();
+                                clearImportReport();
                                 if (['csv', 'zip'].indexOf(file.name.split('.').pop().toLowerCase()) === -1) {
                                     this.removeFile(file);
                                     showCsvError('Invalid file extension: ' + file.name, []);
@@ -541,71 +720,66 @@
 
                             this.on('success', function (file, response) {
                                 let dz = this;
-                                show_upload_dataset();
-
                                 // A CSV answers with one file name; a ZIP, with the names of all its CSV files.
-                                let names = response.filenames || [response.filename];
-                                let remaining = names.length;
-
-                                if (response.skipped && response.skipped.length > 0) {
-                                    showCsvError('Skipped (not CSV): ' + file.name, response.skipped);
+                                if (response.report) {
+                                    renderImportReport(file.name, response);
                                 }
-
-                                names.forEach(function (storedName) {
-                                    let listItem = document.createElement('li');
-                                    let name = document.createElement('h4');
-                                    name.textContent = storedName;
-                                    listItem.appendChild(name);
-
-                                    let hidden = document.createElement('input');
-                                    hidden.type = 'hidden';
-                                    hidden.name = 'results_files-' + generateIncrementalId() + '-filename';
-                                    hidden.value = storedName;
-                                    listItem.appendChild(hidden);
-
-                                    let removeButton = document.createElement('button');
-                                    removeButton.type = 'button';
-                                    removeButton.textContent = 'Delete file';
-                                    removeButton.classList.add('btn', 'btn-outline-danger', 'btn-sm');
-                                    removeButton.addEventListener('click', function () {
-                                        csvList.removeChild(listItem);
-                                        remaining -= 1;
-                                        if (remaining === 0) {
-                                            dz.removeFile(file);
-                                        }
-
-                                        let xhr = new XMLHttpRequest();
-                                        xhr.open('POST', '/dataset/file/delete', true);
-                                        xhr.setRequestHeader('Content-Type', 'application/json');
-                                        xhr.onload = function () {
-                                            if (csvList.children.length === 0) {
-                                                document.getElementById('upload_dataset').style.display = 'none';
-                                                clean_upload_errors();
-                                            }
-                                        };
-                                        xhr.send(JSON.stringify({file: storedName}));
-                                    });
-                                    listItem.appendChild(removeButton);
-                                    csvList.appendChild(listItem);
+                                addCsvItems(response.filenames || [response.filename], function () {
+                                    dz.removeFile(file);
                                 });
                             });
 
                             this.on('error', function (file, response) {
-                                let details = [];
-                                if (response && Array.isArray(response.errors)) {
-                                    response.errors.forEach(function (e) {
-                                        details.push((e.file ? e.file + ', ' : '') + 'row ' + e.row + (e.column ? ', column ' + e.column : '') + ': ' + e.message);
-                                    });
-                                } else if (response && response.message) {
-                                    details.push(response.message);
-                                } else if (typeof response === 'string') {
-                                    details.push(response);
+                                if (response && response.report && response.report.length > 0) {
+                                    renderImportReport(file.name, response);
+                                } else {
+                                    showCsvError('Not valid: ' + file.name, csvErrorDetails(response));
                                 }
-                                showCsvError('Not valid: ' + file.name, details);
                                 this.removeFile(file);
                             });
                         }
                     };
+
+                    document.getElementById('github_import_button').addEventListener('click', function () {
+                        let button = this;
+                        let url = document.getElementById('github_url').value.trim();
+                        clearCsvAlerts();
+                        clearImportReport();
+                        if (!url) {
+                            showCsvError('Enter the URL of a GitHub repository', []);
+                            return;
+                        }
+                        button.disabled = true;
+                        button.textContent = 'Importing...';
+                        fetch('/dataset/file/github', {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({
+                                url: url,
+                                branch: document.getElementById('github_branch').value.trim(),
+                                folder: document.getElementById('github_folder').value.trim()
+                            })
+                        }).then(function (response) {
+                            return response.json().then(function (body) {
+                                return {ok: response.ok, body: body};
+                            });
+                        }).then(function (result) {
+                            let hasReport = result.body.report && result.body.report.length > 0;
+                            if (hasReport) {
+                                renderImportReport(url, result.body);
+                            }
+                            if (result.ok) {
+                                addCsvItems(result.body.filenames, null);
+                            } else if (!hasReport) {
+                                showCsvError('Could not import from GitHub', csvErrorDetails(result.body));
+                            }
+                        }).catch(function () {
+                            showCsvError('Could not import from GitHub', ['The server did not answer. Try again.']);
+                        }).finally(function () {
+                            button.disabled = false;
+                            button.textContent = 'Import';
+                        });
+                    });
                 </script>
 
             </div>
