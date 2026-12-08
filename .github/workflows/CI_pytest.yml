@@ -26,6 +26,7 @@ jobs:
       MARIADB_HOSTNAME: 127.0.0.1
       MARIADB_PORT: 3306
       FLASK_ENV: testing
+      ZENODO_API_URL: http://127.0.0.1:5000/fakenodo/api/deposit/depositions
 
     services:
       # MariaDB service container for integration tests

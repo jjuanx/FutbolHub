@@ -48,8 +48,8 @@ class GitHubSource:
 
 
 def clean_folder(folder: str | None) -> str:
-    """The folder as a relative path without the slashes at the ends, or an error if it could leave the repository."""
-    folder = (folder or "").strip().strip("/")
+    """The folder as a relative path without empty or ``.`` parts, or an error if it could leave the repository."""
+    folder = "/".join(part for part in (folder or "").strip().split("/") if part not in ("", "."))
     if not folder:
         return ""
     if "\\" in folder or "\x00" in folder or ".." in folder.split("/") or re.match(r"^[A-Za-z]:", folder):
@@ -118,7 +118,8 @@ def fetch_repository_zip(source: GitHubSource) -> bytes:
                     raise GitHubImportError("GitHub took too long to answer. Try again later", 504)
                 chunks.append(chunk)
     except requests.RequestException:
-        raise GitHubImportError("GitHub is not available right now. Try again later", 502)
+        # Without the cause: its text carries the URL that was requested (as in #38).
+        raise GitHubImportError("GitHub is not available right now. Try again later", 502) from None
     return b"".join(chunks)
 
 
@@ -139,7 +140,8 @@ def _not_found(source: GitHubSource) -> GitHubImportError:
 
 def _raise_for_status(response) -> None:
     status = response.status_code
-    if status in (403, 429):
+    # GitHub also answers 403 for other reasons: only an exhausted quota is a limit of requests.
+    if status == 429 or (status == 403 and response.headers.get("X-RateLimit-Remaining") == "0"):
         raise GitHubImportError("GitHub is limiting the requests. Try again in a few minutes", 429)
     if status >= 400:
         raise GitHubImportError("GitHub is not available right now. Try again later", 502)

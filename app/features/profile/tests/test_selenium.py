@@ -6,8 +6,8 @@ seeded development database rather than the test database. Run with::
 
     rosemary test profile --e2e
 
-The seeded users are user1 (John Doe, datasets 1 and 3) and user2 (Jane
-Doe, datasets 2 and 4), both with password 1234.
+The seeded users are user1 (John Doe) and user2 (Jane Doe), both with
+password 1234 and each owning two UVL and two football datasets.
 
 ``/profile/edit`` writes to that shared database, so the tests here never
 change it: the save path is exercised by resubmitting the values already
@@ -15,6 +15,8 @@ stored, and the validation path by submitting an ORCID that the form
 rejects before anything is persisted. Both leave the profile exactly as
 they found it, so the suite is safe to run repeatedly.
 """
+
+import re
 
 import pytest
 from selenium.webdriver.common.by import By
@@ -31,16 +33,26 @@ USER_ONE = {
     "name": "John",
     "surname": "Doe",
     "affiliation": "Some University",
-    "datasets": {"Sample dataset 1": "10.1234/dataset1", "Sample dataset 3": "10.1234/dataset3"},
-    "foreign_datasets": ["Sample dataset 2", "Sample dataset 4"],
+    "datasets": {
+        "Sample dataset 1": "10.1234/dataset1",
+        "Sample dataset 3": "10.1234/dataset3",
+        "LaLiga 2024-25": "10.1234/laliga-2024-25",
+        "Premier League 2024-25": "10.1234/premier-league-2024-25",
+    },
+    "foreign_datasets": ["Sample dataset 2", "Sample dataset 4", "LaLiga 2023-24", "Serie A 2023-24"],
 }
 USER_TWO = {
     "email": "user2@example.com",
     "name": "Jane",
     "surname": "Doe",
     "affiliation": "Some University",
-    "datasets": {"Sample dataset 2": "10.1234/dataset2", "Sample dataset 4": "10.1234/dataset4"},
-    "foreign_datasets": ["Sample dataset 1", "Sample dataset 3"],
+    "datasets": {
+        "Sample dataset 2": "10.1234/dataset2",
+        "Sample dataset 4": "10.1234/dataset4",
+        "LaLiga 2023-24": "10.1234/laliga-2023-24",
+        "Serie A 2023-24": "10.1234/serie-a-2023-24",
+    },
+    "foreign_datasets": ["Sample dataset 1", "Sample dataset 3", "LaLiga 2024-25", "Premier League 2024-25"],
 }
 
 
@@ -57,6 +69,24 @@ def _summary_text(driver, host):
     driver.get(f"{host}/profile/summary")
     WebDriverWait(driver, 15).until(EC.presence_of_element_located((By.CSS_SELECTOR, "div.card-body")))
     return driver.find_element(By.CSS_SELECTOR, "div.card-body").text
+
+
+def _dataset_links(driver, host):
+    """Map each title in the summary table to its link, across every page.
+
+    The upload tests add datasets to the same database, which can push the
+    seeded ones past the first page.
+    """
+    links = {}
+    page = 1
+    while True:
+        driver.get(f"{host}/profile/summary?page={page}")
+        WebDriverWait(driver, 15).until(EC.presence_of_element_located((By.CSS_SELECTOR, "table tbody tr a")))
+        for link in driver.find_elements(By.CSS_SELECTOR, "table tbody tr a"):
+            links[link.text.strip()] = link.get_attribute("href")
+        if not driver.find_elements(By.CSS_SELECTOR, 'a.page-link[aria-label="Next"][href*="page="]'):
+            return links
+        page += 1
 
 
 def _edit_field_values(driver):
@@ -111,7 +141,9 @@ def test_summary_describes_the_user_who_is_logged_in(user):
         assert f"Surname: {user['surname']}" in text
         assert f"Affiliation: {user['affiliation']}" in text
         assert f"Email: {user['email']}" in text
-        assert f"Uploaded datasets: {len(user['datasets'])} datasets" in text
+        # At least the seeded ones: the upload tests add datasets of their own.
+        uploaded = re.search(r"Uploaded datasets: (\d+) datasets", text)
+        assert uploaded and int(uploaded.group(1)) >= len(user["datasets"]), text
         # The navbar greets the same person.
         assert f"{user['surname']}, {user['name']}" in driver.find_element(By.CSS_SELECTOR, "nav.navbar").text
     finally:
@@ -124,15 +156,9 @@ def test_summary_lists_only_the_datasets_owned_by_the_user(user):
     try:
         host = get_host_for_selenium_testing()
         _log_in(driver, host, user)
-        driver.get(f"{host}/profile/summary")
+        titles = set(_dataset_links(driver, host))
 
-        WebDriverWait(driver, 15).until(EC.presence_of_element_located((By.CSS_SELECTOR, "table tbody tr")))
-        titles = [
-            row.find_element(By.TAG_NAME, "td").text.strip()
-            for row in driver.find_elements(By.CSS_SELECTOR, "table tbody tr")
-        ]
-
-        assert sorted(titles) == sorted(user["datasets"])
+        assert set(user["datasets"]) <= titles
         for foreign in user["foreign_datasets"]:
             assert foreign not in titles
     finally:
@@ -150,15 +176,8 @@ def test_summary_dataset_titles_link_to_their_own_dataset_page():
     try:
         host = get_host_for_selenium_testing()
         _log_in(driver, host, USER_ONE)
-        driver.get(f"{host}/profile/summary")
+        links = _dataset_links(driver, host)
 
-        WebDriverWait(driver, 15).until(EC.presence_of_element_located((By.CSS_SELECTOR, "table tbody tr a")))
-        links = {
-            link.text.strip(): link.get_attribute("href")
-            for link in driver.find_elements(By.CSS_SELECTOR, "table tbody tr a")
-        }
-
-        assert sorted(links) == sorted(USER_ONE["datasets"])
         for title, doi in USER_ONE["datasets"].items():
             assert links[title].endswith(f"/doi/{doi}")
     finally:

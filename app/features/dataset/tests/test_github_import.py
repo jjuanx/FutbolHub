@@ -187,9 +187,9 @@ def test_fetch_con_rama_y_repositorio_inexistente_o_privado_no_culpa_a_la_rama(g
         fetch_repository_zip(GitHubSource("o", "r", "main"))
 
 
-@pytest.mark.parametrize("status", [403, 429])
-def test_fetch_avisa_cuando_github_limita_las_peticiones(github, status):
-    github.answers = [FakeResponse(status=status)]
+@pytest.mark.parametrize("status, headers", [(429, {}), (403, {"X-RateLimit-Remaining": "0"})])
+def test_fetch_avisa_cuando_github_limita_las_peticiones(github, status, headers):
+    github.answers = [FakeResponse(status=status, headers=headers)]
 
     with pytest.raises(GitHubImportError) as error:
         fetch_repository_zip(GitHubSource("o", "r"))
@@ -258,3 +258,30 @@ def test_fetch_corta_una_descarga_que_tarda_demasiado(github, monkeypatch):
         fetch_repository_zip(GitHubSource("o", "r"))
 
     assert error.value.code == 504
+
+
+@pytest.mark.parametrize("headers", [{}, {"X-RateLimit-Remaining": "12"}])
+def test_fetch_no_presenta_como_limite_un_403_con_cuota_disponible(github, headers):
+    github.answers = [FakeResponse(status=403, headers=headers)]
+
+    with pytest.raises(GitHubImportError) as error:
+        fetch_repository_zip(GitHubSource("o", "r"))
+
+    assert error.value.code == 502
+
+
+def test_fetch_no_encadena_el_error_de_red_para_no_registrar_la_url(github):
+    github.answers = [requests.ConnectionError("https://codeload.github.com/o/r")]
+
+    with pytest.raises(GitHubImportError) as error:
+        fetch_repository_zip(GitHubSource("o", "r"))
+
+    assert error.value.__cause__ is None
+    assert error.value.__suppress_context__
+
+
+@pytest.mark.parametrize(
+    "folder, expected", [("./datos", "datos"), ("datos/./csv", "datos/csv"), ("datos//csv/", "datos/csv"), (".", "")]
+)
+def test_parse_source_normaliza_los_componentes_vacios_y_punto_de_la_carpeta(folder, expected):
+    assert parse_source("https://github.com/o/r", folder=folder).folder == expected

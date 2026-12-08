@@ -87,6 +87,8 @@ def edit_dataset(dataset_id):
             flash("Dataset metadata updated.", "success")
             return redirect(url_for("dataset.list_dataset"))
         form.title.errors.append(result["message"])
+        # The status of the service: 400 for invalid values, 502 when the deposition cannot be updated.
+        return render_template("dataset/edit_dataset.html", form=form, dataset=dataset), result["code"]
     status = 400 if request.method == "POST" else 200
     return render_template("dataset/edit_dataset.html", form=form, dataset=dataset), status
 
@@ -103,7 +105,7 @@ def upload():
     else:
         result = dataset_service.save_temp_uvl(file, current_user)
     payload = {"message": result["message"]}
-    for key in ("filename", "filenames", "skipped", "errors"):
+    for key in ("filename", "filenames", "skipped", "errors", "report"):
         if key in result:
             payload[key] = result[key]
     return jsonify(payload), result["code"]
@@ -117,7 +119,7 @@ def import_github():
         data.get("url"), data.get("branch"), data.get("folder"), current_user
     )
     payload = {"message": result["message"]}
-    for key in ("filenames", "errors"):
+    for key in ("filenames", "errors", "report"):
         if key in result:
             payload[key] = result[key]
     return jsonify(payload), result["code"]

@@ -1,31 +1,11 @@
-"""Browser-driven end-to-end tests for zenodo.
+"""Browser checks for the repository connection and configured record links.
 
-Runs against the live app and the selenium grid started by
-``docker compose -f docker/docker-compose.dev.yml up``, so it uses the
-seeded development database rather than the test database. Run with::
-
-    rosemary test zenodo --e2e
-
-The feature's own route, ``/zenodo``, renders a template whose content
-block is empty, so there is nothing on it for a user to see. What is
-browsable is the connection check behind ``/zenodo/test``, which the
-dataset upload page calls on load, and the Zenodo record link that a
-synchronized dataset shows. That is what these tests drive.
-
-Two limits shape what can be asserted here:
-
-* this deployment has no ``ZENODO_ACCESS_TOKEN``, so the sandbox API
-  answers 403 and the check reports a failure. The tests assert the
-  contract of the answer and only inspect the failure text once the check
-  has actually reported a failure, so a configured token would not turn
-  them red;
-* the warning banner that the upload page is supposed to reveal when the
-  check fails never appears, because the script that calls the endpoint is
-  served from ``/zenodo/scripts/scripts.js`` and that URL 404s. It is not
-  covered here for that reason.
-
-Everything below is read-only: no deposition is ever created through the
-browser.
+Run against the development app and Selenium Grid with
+``rosemary test zenodo --e2e``. The default development provider is Fakenodo;
+setting ZENODO_API_URL selects a different provider for both client and links.
+The connection probe creates, uploads and deletes a temporary draft. Seeded
+record links are checked as rendered links, without assuming those sample
+identifiers exist at the selected provider.
 """
 
 import pytest
@@ -33,6 +13,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
+from app.features.zenodo.settings import record_url
 from tests.selenium_support import close_driver, get_host_for_selenium_testing, initialize_driver
 
 pytestmark = pytest.mark.e2e
@@ -56,8 +37,7 @@ def _connection_check(driver, host):
 
 
 def _record_url(deposition_id):
-    # Development points at the Zenodo sandbox rather than production.
-    return f"https://sandbox.zenodo.org/records/{deposition_id}"
+    return record_url(deposition_id)
 
 
 def test_connection_check_answers_anonymous_callers_with_a_success_flag():
@@ -131,6 +111,6 @@ def test_dataset_page_labels_the_zenodo_record_row():
         )
         row = link.find_element(By.XPATH, "ancestor::div[contains(@class, 'row')][1]")
 
-        assert "Zenodo record" in row.text
+        assert "Repository record" in row.text
     finally:
         close_driver(driver)
