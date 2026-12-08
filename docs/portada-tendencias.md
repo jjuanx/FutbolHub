@@ -42,9 +42,14 @@ no vacía ni cambia la base de desarrollo durante la prueba.
 
 La #45 fue aprobada por Juan María el 08/12/2026 e integrada en `trunk`
 mediante `e1c70e3`. Esta rama incorpora esa integración y los cambios de
-Selenium de #53, importación de GitHub y pruebas de carga de #55.
+Selenium de #53, importación de GitHub y pruebas de carga de #55. También
+se incorpora la retirada del CD de #58, integrada en `1e28944`.
 
 La dependencia del ranking ya está integrada: los commits ajenos de #45
 pertenecen ahora a `trunk`, como exige el control de trazabilidad. Se ejecuta
 el CI completo de esta combinación, incluido el e2e de la sección, antes de
 pedir la revisión de #46. La portada no está aprobada ni integrada todavía.
+
+La comprobación local del 08/12/2026 vuelve a ejecutar el selector en Chrome
+real con una base nueva, migrada hasta `004` y sembrada desde cero: 1 e2e
+correcto. Los servicios temporales de esa comprobación se han detenido.
