@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.features.auth.services import AuthenticationService
 from app.features.dataset.csv_validator import validate_results_csv, validate_results_files
+from app.features.dataset.github_import import GitHubImportError, fetch_repository_zip, parse_source
 from app.features.dataset.models import (
     Author,
     BaseDataset,
@@ -74,6 +75,7 @@ MAX_ZIP_SIZE = 20 * 1024 * 1024  # the uploaded archive
 MAX_ZIP_ENTRIES = 100  # entries of any kind, directories included
 MAX_ZIP_CSV_SIZE = 10 * 1024 * 1024  # one decompressed CSV (the same limit as a direct upload)
 MAX_ZIP_UNCOMPRESSED_SIZE = 50 * 1024 * 1024  # all the CSV files together, decompressed
+MAX_GITHUB_ENTRIES = 10000  # a repository has many more files than a ZIP of CSV files; only the CSV are read
 
 
 class ZenodoUpdateError(Exception):
@@ -456,7 +458,29 @@ class DataSetService(BaseService):
             csv_files, report = self._read_zip_csv_files(content)
         except ZipUploadError as exc:
             return self._zip_error(exc.message, exc.errors, exc.report)
+        return self._store_csv_files(csv_files, report, current_user)
 
+    def import_github_repository(self, url, branch, folder, current_user) -> dict:
+        """Import the CSV files of a public GitHub repository into the user's temp folder (#31).
+
+        The repository is downloaded as a ZIP and goes through the same treatment as an uploaded one (the
+        limits against zip slip and zip bomb, the validation of every CSV and the all-or-nothing rule).
+        ``branch`` and ``folder`` are optional; only the CSV files under ``folder`` are taken. The result carries
+        the same ``report`` (#32) as an uploaded ZIP, with the paths inside the repository.
+        """
+        try:
+            source = parse_source(url, branch, folder)
+            content = fetch_repository_zip(source)
+        except GitHubImportError as exc:
+            return {"status": "error", "code": exc.code, "message": exc.message}
+        try:
+            csv_files, report = self._read_zip_csv_files(content, scope=source.folder)
+        except ZipUploadError as exc:
+            return self._zip_error(exc.message, exc.errors, exc.report)
+        return self._store_csv_files(csv_files, report, current_user)
+
+    def _store_csv_files(self, csv_files, report, current_user) -> dict:
+        """Save the validated ``(base name, bytes, path)`` CSV files under their own names, all or none."""
         temp_folder = current_user.temp_folder()
         names: list[str] = []
         for base_name, _data, path in csv_files:
@@ -504,14 +528,24 @@ class DataSetService(BaseService):
         return result
 
     @staticmethod
-    def _read_zip_csv_files(content: bytes) -> tuple[list[tuple[str, bytes, str]], list[dict]]:
+    def _read_zip_csv_files(
+        content: bytes, scope: str | None = None
+    ) -> tuple[list[tuple[str, bytes, str]], list[dict]]:
         """The ``(base name, bytes, path)`` of every valid CSV in the archive, and the report of all its files.
 
         The report (#32) has one entry per file, in the order of the archive: ``imported``, ``skipped`` (it
         is not a CSV and is ignored) or ``rejected`` with the reason. A rejected file rejects the whole ZIP:
         the error then carries the report, where the valid files show as ``not_imported``. Problems of the
         archive itself (not a ZIP, too many entries, zip bomb) have no file to blame and carry no report.
+
+        ``scope`` is for the ZIP of a GitHub repository (#31): its only root directory (``<repo>-<branch>/``)
+        is dropped from the paths and just the entries under ``scope`` (a folder of the repository, ``""`` for
+        all of it) are read and reported. The files that are not CSV are not listed, since a repository has
+        many. An unsafe path rejects the repository wherever it is.
         """
+        in_repository = scope is not None
+        max_entries = MAX_GITHUB_ENTRIES if in_repository else MAX_ZIP_ENTRIES
+        prefix = f"{scope}/" if scope else ""
         try:
             archive = zipfile.ZipFile(BytesIO(content))
         except zipfile.BadZipFile:
@@ -519,8 +553,8 @@ class DataSetService(BaseService):
 
         with archive:
             entries = archive.infolist()
-            if len(entries) > MAX_ZIP_ENTRIES:
-                raise ZipUploadError(f"The ZIP has too many files: at most {MAX_ZIP_ENTRIES}")
+            if len(entries) > max_entries:
+                raise ZipUploadError(f"The ZIP has too many files: at most {max_entries}")
             if any(entry.flag_bits & 0x1 for entry in entries):
                 raise ZipUploadError("Encrypted ZIP files are not supported")
 
@@ -528,14 +562,17 @@ class DataSetService(BaseService):
             report: list[dict] = []
             errors: list[dict] = []
             problems: dict[str, str] = {}  # the first file of each kind of problem, for the message
+            csv_count = 0  # every CSV found, valid or not, to limit how many are taken
             total = 0
             for entry in entries:
                 path = entry.filename
-                if _is_unsafe_zip_path(path.rstrip("/")):
+                if in_repository:
+                    path = path.split("/", 1)[1] if "/" in path else path
+                if _is_unsafe_zip_path(entry.filename.rstrip("/")):
                     report.append(_report_entry(path, "rejected", "Unsafe path: it would leave the folder (zip slip)"))
                     problems.setdefault("unsafe", path)
                     continue
-                if entry.is_dir():
+                if entry.is_dir() or (in_repository and not path.startswith(prefix)):
                     continue
                 if stat.S_ISLNK(entry.external_attr >> 16):
                     report.append(_report_entry(path, "rejected", "Symbolic links are not accepted"))
@@ -546,8 +583,12 @@ class DataSetService(BaseService):
                 if path.split("/", 1)[0] == "__MACOSX" or base_name.startswith("."):
                     continue  # metadata that Finder and other tools add, not part of the data
                 if not base_name.lower().endswith(".csv"):
-                    report.append(_report_entry(path, "skipped", "Not a CSV file: ignored"))
+                    if not in_repository:
+                        report.append(_report_entry(path, "skipped", "Not a CSV file: ignored"))
                     continue
+                csv_count += 1
+                if csv_count > MAX_ZIP_ENTRIES:
+                    raise ZipUploadError(f"There are too many CSV files: at most {MAX_ZIP_ENTRIES}")
 
                 # The size in the header is only what the archive claims: the limits apply to what is read.
                 if entry.file_size > MAX_ZIP_CSV_SIZE or total + entry.file_size > MAX_ZIP_UNCOMPRESSED_SIZE:
@@ -584,7 +625,10 @@ class DataSetService(BaseService):
                         item["reason"] = "Not imported: the ZIP is rejected as a whole"
                 raise ZipUploadError(_problems_message(problems), errors or None, report)
             if not csv_files:
-                raise ZipUploadError("The ZIP does not contain any CSV file", report=report)
+                message = "The ZIP does not contain any CSV file"
+                if in_repository:
+                    message = f"No CSV file found in {'the folder ' + scope if scope else 'the repository'}"
+                raise ZipUploadError(message, report=report)
             return csv_files, report
 
     def upload_football_dataset(self, form, current_user) -> dict:
