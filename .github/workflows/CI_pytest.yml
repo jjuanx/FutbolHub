@@ -27,7 +27,7 @@ jobs:
       MARIADB_PORT: 3306
       FLASK_ENV: testing
       ZENODO_API_URL: http://127.0.0.1:5000/fakenodo/api/deposit/depositions
-      COVERAGE_FLOOR: 0  # minimum total coverage in %: see the Run Tests step
+      COVERAGE_FLOOR: 93  # minimum total coverage in %: trunk had 93.79 % when it was set (#54)
 
     services:
       # MariaDB service container for integration tests
