@@ -17,6 +17,7 @@ from splent_framework.services.BaseService import BaseService
 from sqlalchemy.exc import IntegrityError
 
 from app.features.auth.services import AuthenticationService
+from app.features.dataset import storage
 from app.features.dataset.csv_validator import validate_results_csv, validate_results_files
 from app.features.dataset.github_import import GitHubImportError, fetch_repository_zip, parse_source
 from app.features.dataset.models import (
@@ -172,8 +173,7 @@ class DataSetService(BaseService):
         current_user = AuthenticationService().get_authenticated_user()
         source_dir = current_user.temp_folder()
 
-        working_dir = os.getenv("WORKING_DIR", "")
-        dest_dir = os.path.join(working_dir, "uploads", f"user_{current_user.id}", f"dataset_{dataset.id}")
+        dest_dir = storage.version_folder(dataset, current_user.id)
 
         os.makedirs(dest_dir, exist_ok=True)
 
@@ -706,9 +706,7 @@ class DataSetService(BaseService):
             logger.exception("Exception while creating the football dataset: %s", exc)
             return {"status": "error", "code": 500, "message": "The dataset could not be created"}
 
-        dest_dir = os.path.join(
-            os.getenv("WORKING_DIR", ""), "uploads", f"user_{current_user.id}", f"dataset_{dataset.id}"
-        )
+        dest_dir = storage.version_folder(dataset, current_user.id)
         os.makedirs(dest_dir, exist_ok=True)
         for name in filenames:
             shutil.move(os.path.join(temp_folder, name), dest_dir)
@@ -851,8 +849,7 @@ class DataSetService(BaseService):
         import tempfile
         from zipfile import ZipFile
 
-        working_dir = os.getenv("WORKING_DIR", "")
-        source_dir = os.path.join(working_dir, "uploads", f"user_{dataset.user_id}", f"dataset_{dataset.id}")
+        source_dir = storage.files_folder(dataset)
         tmp_dir = tempfile.mkdtemp()
         zip_name = f"dataset_{dataset.id}.zip"
         zip_path = os.path.join(tmp_dir, zip_name)

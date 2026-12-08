@@ -1,4 +1,3 @@
-import os
 import re
 from datetime import date, datetime, time
 from pathlib import Path
@@ -7,6 +6,7 @@ import unidecode
 from splent_framework.repositories.BaseRepository import BaseRepository
 from sqlalchemy import func, or_
 
+from app.features.dataset import storage
 from app.features.dataset.csv_validator import validate_results_csv
 from app.features.dataset.models import (
     Author,
@@ -112,8 +112,7 @@ def _author_matches_term(authors, term: str) -> bool:
 
 def _extract_dataset_teams(dataset: BaseDataset) -> list[str]:
     """Obtiene los equipos que disputan algún partido en los ficheros CSV de un FootballDataSet."""
-    working_dir = os.getenv("WORKING_DIR", "")
-    base_dir = Path(working_dir) / "uploads" / f"user_{dataset.user_id}" / f"dataset_{dataset.id}"
+    base_dir = Path(storage.files_folder(dataset))
 
     csv_paths: list[Path] = []
     for hubfile in dataset.files():

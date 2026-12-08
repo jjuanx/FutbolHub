@@ -49,7 +49,7 @@ def _make_hubfile(email="owner@example.com", name="model.uvl", size=2048):
 
 
 def _write_upload(root, user_id, dataset_id, name, content):
-    directory = os.path.join(str(root), "uploads", f"user_{user_id}", f"dataset_{dataset_id}")
+    directory = os.path.join(str(root), "uploads", f"user_{user_id}", f"dataset_{dataset_id}", "v1")
     os.makedirs(directory, exist_ok=True)
     path = os.path.join(directory, name)
     with open(path, "w") as f:
@@ -64,7 +64,9 @@ def test_get_path_by_hubfile_uses_working_dir_user_and_dataset(test_app, clean_d
 
         path = HubfileService().get_path_by_hubfile(hubfile)
 
-        assert path == os.path.join(str(tmp_path), "uploads", f"user_{user.id}", f"dataset_{dataset.id}", "model.uvl")
+        # The folder of the version of the dataset (#34).
+        folder = os.path.join(str(tmp_path), "uploads", f"user_{user.id}", f"dataset_{dataset.id}", "v1")
+        assert path == os.path.join(folder, "model.uvl")
 
 
 def test_directory_for_strips_the_filename(test_app, clean_database, monkeypatch, tmp_path):
@@ -74,7 +76,7 @@ def test_directory_for_strips_the_filename(test_app, clean_database, monkeypatch
 
         directory = HubfileService().directory_for(hubfile)
 
-        assert directory == os.path.join(str(tmp_path), "uploads", f"user_{user.id}", f"dataset_{dataset.id}")
+        assert directory == os.path.join(str(tmp_path), "uploads", f"user_{user.id}", f"dataset_{dataset.id}", "v1")
         assert not directory.endswith("model.uvl")
 
 
