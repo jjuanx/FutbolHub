@@ -267,6 +267,33 @@ def test_dataset_page_shows_the_metadata_and_uvl_files_behind_its_doi():
         close_driver(driver)
 
 
+# Seeded "LaLiga 2024-25" (#23): two CSV files, 20 teams, 38 rounds; FC Barcelona first with 88 points.
+FOOTBALL_DOI = "10.1234/laliga-2024-25"
+
+
+def test_football_dataset_page_shows_the_standings_and_the_matches_by_round():
+    driver = initialize_driver()
+    try:
+        host = get_host_for_selenium_testing()
+        driver.get(f"{host}/doi/{FOOTBALL_DOI}/")
+
+        table = WebDriverWait(driver, 15).until(EC.presence_of_element_located((By.ID, "standings")))
+        rows = table.find_elements(By.CSS_SELECTOR, "tbody tr.standings-row")
+        assert len(rows) == 20
+        first = [cell.text.strip() for cell in rows[0].find_elements(By.TAG_NAME, "td")]
+        assert (first[0], first[1], first[2], first[-1]) == ("1", "FC Barcelona", "38", "88")
+
+        rounds = driver.find_elements(By.CSS_SELECTOR, "#rounds details.round")
+        assert len(rounds) == 38
+        assert rounds[0].get_attribute("open") is not None
+
+        # The CSV files take the place of the UVL models.
+        assert driver.find_element(By.XPATH, "//h4[normalize-space()='Results files']").is_displayed()
+        assert not driver.find_elements(By.XPATH, "//h4[normalize-space()='UVL models']")
+    finally:
+        close_driver(driver)
+
+
 def test_dataset_page_links_back_to_explore_and_to_the_full_download():
     driver = initialize_driver()
     try:
