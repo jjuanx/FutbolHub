@@ -3,19 +3,19 @@ from splent_framework.environment.host import get_host_for_locust_testing
 
 
 class PublicIndexBehavior(TaskSet):
-    """Landing page traffic.
+    """Tráfico sobre la portada y el endpoint de salud de FutbolHub."""
 
-    The public feature exposes a single endpoint, so a single task is all there
-    is to load. It is however the heaviest page of the application: rendering it
-    aggregates the latest synchronized datasets plus six independent counters
-    (dataset count, file count, downloads and views for both).
-    """
-
-    @task
+    @task(4)
     def index(self):
-        response = self.client.get("/", name="/")
-        if response.status_code != 200:
-            print(f"Public index failed: {response.status_code}")
+        with self.client.get("/", name="/", catch_response=True) as response:
+            if response.status_code != 200:
+                response.failure(f"Public index failed: {response.status_code}")
+
+    @task(1)
+    def health(self):
+        with self.client.get("/health", name="/health", catch_response=True) as response:
+            if response.status_code != 200:
+                response.failure(f"Health endpoint failed: {response.status_code}")
 
 
 class PublicUser(HttpUser):

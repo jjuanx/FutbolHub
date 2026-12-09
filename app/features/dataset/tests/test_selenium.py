@@ -185,6 +185,18 @@ def drop_csv_file(driver, path):
     hidden_input.send_keys(str(path))
 
 
+def fill_upload_field(driver, name, value):
+    """Focus a settled field and verify that the browser received its text."""
+    field = WebDriverWait(driver, 15).until(EC.element_to_be_clickable((By.NAME, name)))
+    # The theme animates scrolling. Finish moving before focusing and typing,
+    # including when switching between the two columns of the football form.
+    driver.execute_script("arguments[0].scrollIntoView({block: 'center', behavior: 'instant'});", field)
+    field.click()
+    field.clear()
+    field.send_keys(value)
+    WebDriverWait(driver, 15).until(lambda d: field.get_property("value") == value)
+
+
 def test_a_football_dataset_can_be_uploaded_from_a_csv_file(tmp_path):
     title = f"Selenium football {uuid.uuid4().hex[:8]}"
     csv_path = tmp_path / "liga.csv"
@@ -205,13 +217,16 @@ def test_a_football_dataset_can_be_uploaded_from_a_csv_file(tmp_path):
         assert not driver.find_element(By.NAME, "publication_type").is_displayed()
         assert not driver.find_element(By.NAME, "publication_doi").is_displayed()
 
-        driver.find_element(By.NAME, "title").send_keys(title)
-        driver.find_element(By.NAME, "desc").send_keys("Uploaded by the e2e tests")
-        driver.find_element(By.NAME, "competition").send_keys("LaLiga")
-        driver.find_element(By.NAME, "country").send_keys("España")
-        driver.find_element(By.NAME, "season").send_keys("2024-25")
-        driver.find_element(By.NAME, "number_of_teams").send_keys("4")
-        driver.find_element(By.NAME, "data_source").send_keys("openfootball")
+        for name, value in {
+            "title": title,
+            "desc": "Uploaded by the e2e tests",
+            "competition": "LaLiga",
+            "country": "España",
+            "season": "2024-25",
+            "number_of_teams": "4",
+            "data_source": "openfootball",
+        }.items():
+            fill_upload_field(driver, name, value)
 
         drop_csv_file(driver, csv_path)
 
