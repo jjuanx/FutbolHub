@@ -38,21 +38,6 @@
           - mariadb-client
         state: present
 
-    - name: Install pip and setuptools for Python 3.13 from source
-      shell: |
-        set -e
-        wget https://bootstrap.pypa.io/get-pip.py -O /tmp/get-pip.py
-        python3.13 /tmp/get-pip.py
-      args:
-        executable: /bin/bash
-
-    - name: Upgrade pip and setuptools for Python 3.13
-      shell: |
-        set -e
-        python3.13 -m pip install --upgrade pip setuptools
-      args:
-        executable: /bin/bash
-
     - name: Set up the Python 3.13 virtual environment
       become_user: vagrant
       command: python3.13 -m venv {{ venv_dir }}
@@ -64,7 +49,9 @@
       shell: |
         set -e
         source {{ venv_dir }}/bin/activate
-        pip install --upgrade pip
+        # python3.13-venv already supplies pip. Keep packaging tools inside
+        # this venv rather than replacing Ubuntu's shared Python packages.
+        pip install --upgrade pip setuptools
         cd {{ working_dir }}
         pip install -r requirements.txt
         pip install -e ./rosemary
