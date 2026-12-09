@@ -406,7 +406,7 @@ def test_upload_football_dataset_creates_the_dataset_with_its_metrics(test_app, 
         assert (metrics.number_of_matches, metrics.number_of_teams) == (4, 4)
         assert sorted(rf.number_of_matches for rf in dataset.results_files) == [2, 2]
         assert sorted(hubfile.name for hubfile in dataset.files()) == ["ida.csv", "vuelta.csv"]
-        dest = tmp_path / "uploads" / f"user_{user.id}" / f"dataset_{dataset.id}"
+        dest = tmp_path / "uploads" / f"user_{user.id}" / f"dataset_{dataset.id}" / "v1"
         assert sorted(os.listdir(dest)) == ["ida.csv", "vuelta.csv"]
         assert not temp.exists()
 

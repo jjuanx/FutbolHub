@@ -8,10 +8,12 @@ Juan, administrador del repositorio. Requiere integrar #53 (Selenium) y #54
 activa una protección del servidor: hay que aplicarla en GitHub y verificarla.
 No se declara completada esa parte administrativa ni el ensayo remoto.
 
-Actualización del 08/12/2026: la rama incorpora `trunk` (`1e28944`),
-incluido #53. Nicolás ha aprobado #54; falta que Alejandro la actualice
-e integre. Tras esa integración se volverán a comprobar los nombres de los
-checks y el CI antes de aplicar esta política.
+Actualización del 09/12/2026: Juan aprueba `51bbe5f`. La rama incorpora
+`trunk` (`09dcd86`), incluida #54, integrada en `833aa9b`, y #53.
+CONTRIBUTING conserva la sección de cobertura de #54 y la política de #56.
+Se comprueban los nombres de los checks y el CI de esta combinación antes
+de integrar; la aplicación de las protecciones y el ensayo remoto siguen
+pendientes de Juan y no se marcan como realizados.
 
 `CD_render.yml` escucha Commits Syntax Checker, Python Lint, Pytest y
 Selenium. El script comprueba los cuatro resultados para el mismo SHA de
@@ -26,9 +28,10 @@ Aplicar a **trunk** y **main**, después de integrar y comprobar #53/#54:
 - Exigir checks y que el commit incorpore la rama destino actual (`strict: true`).
 - Checks obligatorios de GitHub Actions: `Conventional Commits`, `lint`,
   `pytest` y `selenium`. Son los nombres de jobs, no los de workflows.
-  Se comprobaron en los check runs de `a5980b1` de #53 el 04/12/2026, emitidos
-  por GitHub Actions (`app_id=15368`). Verificarlos otra vez si #54 renombra
-  su job. El umbral de cobertura queda dentro de Pytest.
+  Se vuelven a comprobar en los check runs de `09dcd86` el 09/12/2026,
+  después de integrar #54: los cuatro conservan esos nombres y son emitidos
+  por GitHub Actions (`app_id=15368`). El umbral de cobertura queda dentro
+  de Pytest.
 - Aplicar las reglas también a administradores; impedir force-push y borrado.
 - Conservar merges y revisión en issues de EGCFlow: no exigir PRs ni historia
   lineal, lo que cambiaría el flujo del equipo.

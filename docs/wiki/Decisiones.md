@@ -8,11 +8,28 @@
   también para administradores, sin force-push ni borrado; revisión en issues
   y merges de EGCFlow conservados. Se prueba el SHA de merge antes de publicarlo.
 - **Estado:** código y JSON preparados, 52 tests de scripts correctos.
-  Actualizada con `trunk` (`1e28944`) el 08/12: #53 ya integrada; #54
-  aprobada por Nicolás y pendiente de integración por Alejandro. Faltan
-  revisión de Juan y aplicación/ensayo remoto por él como
+  Juan aprueba `51bbe5f` el 09/12. Se incorpora `trunk` (`09dcd86`),
+  con #53 y #54 ya integradas; se conserva en CONTRIBUTING tanto la
+  cobertura de #54 como la política de #56. Pendiente del CI de esta
+  combinación antes de integrar, y de aplicación/ensayo remoto por Juan como
   administrador. La cuenta actual no tiene ese permiso. Véase la
   [política y procedimiento](../proteger-ramas.md).
+
+### 04/12/2026 — Propuesta de sección de tendencias en portada (#46)
+
+- Se utiliza el servicio de #45 para mostrar los cinco datasets con más
+  descargas únicas en 7/30 días, con título, autor y ambas métricas del periodo.
+- Selector GET, enlaces relativos, texto escapado y mensaje sin descargas.
+  Las pruebas anteriores se limitan a la sección que verifican.
+- **Estado:** #45 aprobada e integrada en `e1c70e3` el 08/12/2026.
+  Esta rama incorpora esa integración, el workflow Selenium de #53
+  y la retirada del CD de #58 (`1e28944`).
+  Validación inicial: 18 casos sin Selenium y 1 e2e en Chrome local.
+  Tras #58 son 20 casos sin Selenium (17 HTTP y 3 de servicio).
+  Juan aprueba #46 sobre `401c4f3` el 09/12/2026. Se incorpora `trunk`
+  con #10 (`7c6e2d2`), sin conflictos; pendiente del CI de la combinación
+  antes de integrar.
+  Véase la [guía de la portada](../portada-tendencias.md).
 
 ### 04/12/2026 — Retirada completa del CD heredado (#58)
 

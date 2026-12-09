@@ -904,3 +904,116 @@ def test_github_import_redirects_anonymous_visitors_to_login(test_client):
 
     assert response.status_code == 302
     assert "/login" in response.headers["Location"]
+
+
+# ── Dataset page: common blocks and football block (#20) ────────────────────
+
+_LEAGUE_CSV = (
+    "jornada,fecha,local,visitante,goles_local,goles_visitante\n"
+    "1,2024-08-18,Alfa,Beta,2,0\n"
+    "1,2024-08-18,Gamma,Delta,1,1\n"
+    "2,2024-08-25,Beta,Gamma,0,3\n"
+    "2,2024-08-25,Delta,Alfa,1,2\n"
+)
+
+
+def _make_football_dataset(test_client, monkeypatch, tmp_path, csv_text, doi="10.1234/liga-test"):
+    """A published football dataset of the signed-up user, with one results file on disk."""
+    from app import db
+    from app.features.dataset.models import FootballDataSet
+    from app.features.hubfile.models import Hubfile
+    from app.features.resultsfile.models import ResultsFile
+
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        meta = DSMetaDataRepository().create(
+            title="Liga de prueba 2024-25",
+            description="Resultados",
+            publication_type=PublicationType.OTHER,
+            dataset_doi=doi,
+        )
+        football = FootballDataSet(
+            user_id=user_id,
+            ds_meta_data_id=meta.id,
+            competition="Liga de prueba",
+            country="España",
+            season="2024-25",
+            number_of_teams=4,
+            data_source="https://github.com/openfootball/football.json",
+            results_files=[
+                ResultsFile(number_of_matches=4, files=[Hubfile(name="liga.csv", checksum="c", size=len(csv_text))])
+            ],
+        )
+        db.session.add(football)
+        db.session.commit()
+        dataset_id = football.id
+    folder = tmp_path / "uploads" / f"user_{user_id}" / f"dataset_{dataset_id}"
+    folder.mkdir(parents=True)
+    (folder / "liga.csv").write_text(csv_text, encoding="utf-8")
+    return dataset_id
+
+
+def test_the_page_of_a_football_dataset_shows_its_standings_and_matches_by_round(test_client, monkeypatch, tmp_path):
+    _make_football_dataset(test_client, monkeypatch, tmp_path, _LEAGUE_CSV)
+
+    response = test_client.get("/doi/10.1234/liga-test/")
+
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    # The common blocks stay: title, version, DOI and the file list.
+    assert "Liga de prueba 2024-25" in html
+    assert "10.1234/liga-test" in html
+    assert "liga.csv" in html and "Results files" in html
+    # The football block: metadata, standings in order and the matches of each round.
+    assert 'id="football-block"' in html
+    assert "https://github.com/openfootball/football.json" in html
+    standings = html[html.index('id="standings"') : html.index('id="rounds"')]
+    positions = [standings.index(f'<td class="team">{team}</td>') for team in ("Alfa", "Gamma", "Delta", "Beta")]
+    assert positions == sorted(positions)
+    assert "<b>6</b>" in standings and "+3" in standings
+    assert html.count('class="round mb-2"') == 2
+    assert "Round 2" in html and "<b>0 - 3</b>" in html
+
+
+def test_the_page_of_a_football_dataset_has_no_uvl_blocks(test_client, monkeypatch, tmp_path):
+    _make_football_dataset(test_client, monkeypatch, tmp_path, _LEAGUE_CSV)
+
+    html = test_client.get("/doi/10.1234/liga-test/").get_data(as_text=True)
+
+    assert "UVL models" not in html
+    assert "Syntax check" not in html and "Glencoe" not in html
+    assert "Related publication" not in html
+
+
+def test_the_page_of_a_uvl_dataset_has_no_football_block(test_client):
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        dataset = _make_dataset(user_id, doi="10.1234/uvl-page")
+        _attach_file(dataset)
+
+    html = test_client.get("/doi/10.1234/uvl-page/").get_data(as_text=True)
+
+    assert "UVL models" in html and "file1.uvl" in html
+    assert 'id="football-block"' not in html
+
+
+def test_the_page_of_a_football_dataset_opens_when_its_results_cannot_be_read(test_client, monkeypatch, tmp_path):
+    broken = "jornada,fecha,local,visitante,goles_local,goles_visitante\n1,2024-08-18,Alfa,Beta,dos,0\n"
+    _make_football_dataset(test_client, monkeypatch, tmp_path, broken)
+
+    response = test_client.get("/doi/10.1234/liga-test/")
+
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert 'id="football-error"' in html
+    assert 'id="standings"' not in html
+
+
+def test_the_unsynchronized_page_of_a_football_dataset_shows_the_standings(test_client, monkeypatch, tmp_path):
+    dataset_id = _make_football_dataset(test_client, monkeypatch, tmp_path, _LEAGUE_CSV, doi=None)
+
+    response = test_client.get(f"/dataset/unsynchronized/{dataset_id}/")
+
+    assert response.status_code == 200
+    assert 'id="standings"' in response.get_data(as_text=True)
