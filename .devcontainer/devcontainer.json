@@ -23,6 +23,7 @@
         "ms-azuretools.vscode-docker",
         "ms-python.python",
         "ms-python.debugpy",
+        "ms-python.black-formatter",
         "KevinRose.vsc-python-indent",
         "ms-python.flake8",
         "dbaeumer.vscode-eslint",
@@ -31,10 +32,11 @@
       ],
       "settings": {
         "python.defaultInterpreterPath": "/opt/venv/bin/python",
-        "python.formatting.provider": "black",
-        "python.linting.enabled": true,
-        "python.linting.flake8Enabled": true,
-        "python.linting.flake8Path": "flake8",
+        "black-formatter.path": ["/opt/venv/bin/black"],
+        "flake8.path": ["/opt/venv/bin/flake8"],
+        "[python]": {
+          "editor.defaultFormatter": "ms-python.black-formatter"
+        },
         "editor.formatOnSave": true
       }
     }
