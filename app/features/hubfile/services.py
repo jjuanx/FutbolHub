@@ -3,6 +3,7 @@ import os
 from splent_framework.services.BaseService import BaseService
 
 from app.features.auth.models import User
+from app.features.dataset import storage
 from app.features.dataset.models import BaseDataset
 from app.features.hubfile.models import Hubfile
 from app.features.hubfile.repositories import (
@@ -28,13 +29,8 @@ class HubfileService(BaseService):
 
         hubfile_user = self.get_owner_user_by_hubfile(hubfile)
         hubfile_dataset = self.get_dataset_by_hubfile(hubfile)
-        working_dir = os.getenv("WORKING_DIR", "")
-
-        path = os.path.join(
-            working_dir, "uploads", f"user_{hubfile_user.id}", f"dataset_{hubfile_dataset.id}", hubfile.name
-        )
-
-        return path
+        # The folder of the version of its dataset (#34), or the one of before #34 for older datasets.
+        return os.path.join(storage.files_folder(hubfile_dataset, hubfile_user.id), hubfile.name)
 
     def total_hubfile_views(self) -> int:
         return self.hubfile_view_record_repository.total_hubfile_views()
