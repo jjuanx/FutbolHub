@@ -46,9 +46,12 @@ Vagrant.configure("2") do |config|
   # Synced folders
   config.vm.synced_folder "../", "/vagrant"
 
-  # Use Ansible for provisioning
-  config.vm.provision "ansible" do |ansible|
-    ansible.playbook = "00_main.yml"
+  # Windows cannot run the remote Ansible provisioner natively. Run Ansible
+  # inside the guest there; Linux/macOS keep the existing host provisioner.
+  windows_host = Vagrant::Util::Platform.windows?
+  config.vm.provision (windows_host ? "ansible_local" : "ansible") do |ansible|
+    # The repository root is synced to /vagrant, not this Vagrantfile's folder.
+    ansible.playbook = windows_host ? "vagrant/00_main.yml" : "00_main.yml"
     ansible.extra_vars = {
       flask_app_name: ENV['FLASK_APP_NAME'],
       flask_env: ENV['FLASK_ENV'],
