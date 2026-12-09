@@ -3,6 +3,10 @@
 Scripts con los que se montó el seguimiento del proyecto descrito en la sección 7 del acta fundacional (issue #1).
 Quedan versionados como registro del primer reparto y para poder repetir o completar la configuración.
 
+El reparto es histórico: la retirada de CD que describe #7 se completa con
+[#58](../../docs/decisiones/2026-12-04-retirada-cd-heredado.md). Los nombres
+de archivos del reparto no describen mecanismos de despliegue vigentes.
+
 | Fichero | Qué hace |
 |---|---|
 | `reparto.py` | Datos del primer reparto: etiquetas, hitos e issues con responsable, revisor, estimación, dependencias y rama. |

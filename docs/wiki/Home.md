@@ -46,6 +46,8 @@ El detalle completo y justificado se encuentra en la página de **[Decisiones de
 | 29/11/2026 | **D-11: Cambios solicitados sin segunda revisión** | Tras «❌ Cambios solicitados», el responsable corrige y responde con `## Cambios aplicados` citando el commit; se integra sin otra revisión. `CI_issue_closed.yml` lo reconoce. Aprobada por el PM con el equipo el 02/12/2026. Corrige el acta, §7.4. | [Decisiones §29/11/2026](Decisiones#29112026--cambios-solicitados-en-una-revisión-se-corrigen-sin-otra-revisión-50) · Issue #50 |
 | 04/12/2026 | **D-12: Entrega 0.2.0** | `trunk` llevado a `main` (fc64fb2), etiqueta `0.2.0` y release con lo integrado desde 0.1.0. Sale con retraso respecto al 30/11 porque dependía de #8 y #9. El despliegue en Render queda pendiente del secreto `RENDER_DEPLOY_HOOK_URL` (#59). | [Decisiones §04/12/2026](Decisiones#04122026--entrega-020) · Issue #12 · [Release](https://github.com/jjuanx/FutbolHub/releases/tag/0.2.0) |
 
+| 04/12/2026 | **D-13: Retirada completa del CD heredado** | Eliminar la feature antigua, su imagen/Compose y scripts exclusivos; alternativas manuales sin Watchtower y migración histórica conservada. Aprobada por Juan María el 08/12/2026. | [Decisiones §04/12/2026](Decisiones#04122026--retirada-completa-del-cd-heredado-58) · Issue #58 |
+
 ---
 
 ## 4. Documentación de proceso y régimen interno

@@ -304,6 +304,19 @@ rosemary test dataset          # unit + repo + service + integration de dataset
 rosemary test dataset --unit   # solo unitarios de dataset
 ```
 
+### Pruebas de carga (Locust)
+
+Para lanzar las pruebas de carga de FutbolHub en local (con la app arrancada y sembrada con `rosemary db:seed`):
+
+```bash
+rosemary locust                # todas las features en http://localhost:8089
+rosemary locust explore        # solo Explore (filtros y URLs compartibles)
+rosemary locust dataset        # solo Datasets (página, descarga y subida CSV/ZIP)
+rosemary locust:stop           # detiene Locust
+```
+
+El workflow `.github/workflows/CI_load.yml` ejecuta un smoke test semanal y bajo demanda (`workflow_dispatch`) comprobando umbrales de fallos y latencia `p95` mediante `scripts/check_locust_thresholds.py`. Más detalle en [`docs/pruebas-de-carga.md`](docs/pruebas-de-carga.md).
+
 ---
 
 ## 4. Cobertura de código
