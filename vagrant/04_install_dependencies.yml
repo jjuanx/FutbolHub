@@ -54,14 +54,16 @@
         executable: /bin/bash
 
     - name: Set up the Python 3.13 virtual environment
-      command: python3.13 -m venv {{ working_dir }}/vagrant_venv
+      become_user: vagrant
+      command: python3.13 -m venv {{ venv_dir }}
       args:
-        creates: "{{ working_dir }}/vagrant_venv/bin/activate"
+        creates: "{{ venv_dir }}/bin/activate"
 
     - name: Activate the virtual environment and install dependencies
+      become_user: vagrant
       shell: |
         set -e
-        source {{ working_dir }}/vagrant_venv/bin/activate
+        source {{ venv_dir }}/bin/activate
         pip install --upgrade pip
         cd {{ working_dir }}
         pip install -r requirements.txt

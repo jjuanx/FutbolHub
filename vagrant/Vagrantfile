@@ -64,6 +64,8 @@ Vagrant.configure("2") do |config|
       mariadb_password: ENV['MARIADB_PASSWORD'],
       mariadb_root_password: ENV['MARIADB_ROOT_PASSWORD'],
       working_dir: ENV['WORKING_DIR'],
+      # VirtualBox shares on Windows cannot reliably create venv symlinks.
+      venv_dir: "/home/vagrant/futbolhub_venv",
       # Pinned: autodetection picks the deadsnakes 3.13, which has no apt module
       ansible_python_interpreter: "/usr/bin/python3"
     }
