@@ -9,8 +9,11 @@
 - **Estado:** #45 aprobada e integrada en `e1c70e3` el 08/12/2026.
   Esta rama incorpora esa integración, el workflow Selenium de #53
   y la retirada del CD de #58 (`1e28944`).
-  Validación inicial: 18 pruebas HTTP y 1 e2e en Chrome local; pendiente
-  del CI de la combinación y de la revisión propia de #46.
+  Validación inicial: 18 casos sin Selenium y 1 e2e en Chrome local.
+  Tras #58 son 20 casos sin Selenium (17 HTTP y 3 de servicio).
+  Juan aprueba #46 sobre `401c4f3` el 09/12/2026. Se incorpora `trunk`
+  con #10 (`7c6e2d2`), sin conflictos; pendiente del CI de la combinación
+  antes de integrar.
   Véase la [guía de la portada](../portada-tendencias.md).
 
 ### 04/12/2026 — Retirada completa del CD heredado (#58)

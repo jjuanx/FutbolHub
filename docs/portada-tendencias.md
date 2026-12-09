@@ -21,7 +21,10 @@ con Jinja. Si el periodo no tiene descargas, se muestra una explicación.
 
 - 7 casos HTTP nuevos: semana, mes y cambio de orden, autor y contadores,
   selección persistente, opciones inválidas, base vacía y texto no confiable.
-- Las 18 pruebas HTTP de public pasan, incluidas las anteriores. La prueba
+- La suite de public sin Selenium contiene 20 casos: 17 de integración HTTP
+  y 3 de servicio, incluidos los anteriores. El recuento inicial de 18
+  incluía servicio y era anterior a los dos casos de la ruta retirada (#58).
+  La prueba
   de orden de los últimos datasets se limita ahora a su propia sección, ya
   que un mismo título puede aparecer también en tendencias.
 - Test e2e `test_selenium_trending.py`: Chrome real contra una app sembrada
@@ -48,7 +51,9 @@ se incorpora la retirada del CD de #58, integrada en `1e28944`.
 La dependencia del ranking ya está integrada: los commits ajenos de #45
 pertenecen ahora a `trunk`, como exige el control de trazabilidad. Se ejecuta
 el CI completo de esta combinación, incluido el e2e de la sección, antes de
-pedir la revisión de #46. La portada no está aprobada ni integrada todavía.
+pedir la revisión de #46. Juan aprueba `401c4f3` el 09/12/2026 en la issue.
+Se incorpora después `trunk` con los entornos verificados de #10 (`7c6e2d2`),
+sin conflictos. La integración espera el CI de esta combinación.
 
 La comprobación local del 08/12/2026 vuelve a ejecutar el selector en Chrome
 real con una base nueva, migrada hasta `004` y sembrada desde cero: 1 e2e
