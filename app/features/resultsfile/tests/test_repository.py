@@ -104,7 +104,7 @@ def test_football_hubfile_path_is_under_its_dataset_folder(test_app, clean_datab
         user = make_user()
         dataset = make_football_dataset(user)
         path = dataset.results_files[0].files[0].get_path()
-        assert path.endswith(f"uploads/user_{user.id}/dataset_{dataset.id}/results.csv")
+        assert path.replace("\\", "/").endswith(f"uploads/user_{user.id}/dataset_{dataset.id}/v1/results.csv")
 
 
 def test_a_hubfile_without_parent_is_rejected(test_app, clean_database):
