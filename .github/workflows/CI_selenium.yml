@@ -107,7 +107,7 @@ jobs:
           echo "The Selenium node is not ready" >&2
           exit 1
 
-      # Pytest does not run tests/ yet: this one checks the evidence kept on failures.
+      # Pytest skips every *selenium* file, so this one, which checks the evidence kept on failures, runs here.
       - name: Test the failure evidence
         run: pytest tests/test_selenium_support.py
 
