@@ -13,4 +13,5 @@
         - 'source {{ working_dir }}vagrant_venv/bin/activate'
         - 'export PYTHONPATH={{ working_dir }}'
         - 'cd {{ working_dir }}'
-      when: ansible_user == 'vagrant'
+      # The local provisioner's inventory has no SSH user; this box uses vagrant.
+      when: (ansible_user | default('vagrant')) == 'vagrant'
