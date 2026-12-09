@@ -4,8 +4,8 @@
 # requirements.txt arrives as a wheel. The toolchain that builds it weighs
 # hundreds of megabytes, so it lives in a stage that is thrown away. What the
 # development image does keep, and production does not, is the Docker CLI: the
-# dev compose mounts the daemon socket so the webhook feature and the Rosemary
-# commands that drive containers work from inside.
+# dev compose mounts the daemon socket so Rosemary's Locust commands can
+# manage their containers from inside.
 
 # --------------------------------------------------------------- build stage --
 FROM python:3.13-slim AS builder

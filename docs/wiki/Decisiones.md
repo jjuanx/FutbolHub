@@ -1,5 +1,50 @@
 # Decisiones del Equipo — FutbolHub
 
+### 04/12/2026 — Propuesta de sección de tendencias en portada (#46)
+
+- Se utiliza el servicio de #45 para mostrar los cinco datasets con más
+  descargas únicas en 7/30 días, con título, autor y ambas métricas del periodo.
+- Selector GET, enlaces relativos, texto escapado y mensaje sin descargas.
+  Las pruebas anteriores se limitan a la sección que verifican.
+- **Estado:** #45 aprobada e integrada en `e1c70e3` el 08/12/2026.
+  Esta rama incorpora esa integración, el workflow Selenium de #53
+  y la retirada del CD de #58 (`1e28944`).
+  Validación inicial: 18 casos sin Selenium y 1 e2e en Chrome local.
+  Tras #58 son 20 casos sin Selenium (17 HTTP y 3 de servicio).
+  Juan aprueba #46 sobre `401c4f3` el 09/12/2026. Se incorpora `trunk`
+  con #10 (`7c6e2d2`), sin conflictos; pendiente del CI de la combinación
+  antes de integrar.
+  Véase la [guía de la portada](../portada-tendencias.md).
+
+### 04/12/2026 — Retirada completa del CD heredado (#58)
+
+- Se retiran la feature de despliegue, su imagen/Compose, scripts exclusivos
+  y token. Los Compose alternativos pasan a construcción local manual sin
+  Watchtower; Render continúa siendo la plataforma de producción del equipo.
+- Se mantiene intacta la migración histórica `001` y su tabla residual inerte,
+  sin modelo ni endpoint. Se conservan el SDK/socket Docker para Rosemary y
+  los registros históricos de #7, identificados como tales.
+- **Estado:** aprobada por Juan María el 08/12/2026 sobre `e720f15`.
+  Actualizada con `trunk` (`e1c70e3`); conflictos de documentación resueltos
+  conservando la entrega 0.2.0 y el ranking. Pendiente del CI de la
+  combinación antes de integrar. Véase la
+  [decisión detallada](../decisiones/2026-12-04-retirada-cd-heredado.md).
+
+### 04/12/2026 — Ranking de datasets en tendencia (#45; aprobado el 08/12)
+
+- **Decisión de Manuel, aprobada por Juan María el 08/12/2026:** ordenar datasets publicados de ambos tipos por
+  descargas o visitas registradas en ventanas móviles de 7/30 días UTC,
+  límites inclusivos y desempate por id ascendente. Se mantiene la semántica
+  de registros únicos usada por #43/#44, con ambas métricas en cada resultado.
+- Las métricas se agregan en SQL por separado antes de unirlas. Metadatos y
+  autores se precargan para la portada de #46. Se usan módulos separados para
+  facilitar la integración de #43 y #44.
+- **Validación:** 30 pruebas locales y 100 % de cobertura del código nuevo.
+  Revisión favorable sobre `dd8c113`; actualizada con `trunk` (`32c3aef`)
+  el 08/12/2026, sin conflictos y pendiente del CI de la combinación antes
+  de integrar. Véase la
+  [interfaz y criterios del ranking](../ranking-tendencias.md).
+
 ### 29/11/2026 — Conexión configurable del hub con Fakenodo (#29)
 
 - **Propuesta de Manuel:** resolver cliente y enlaces de registro desde
