@@ -122,7 +122,9 @@ def test_a_new_version_has_a_new_doi_shares_the_concept_and_the_previous_one_kee
     assert new_record["doi"] == new.dataset_doi
 
     # The metrics follow the files of the new version, and both DOIs keep opening their own version.
-    assert (new.ds_metrics.number_of_matches, old.ds_metrics.number_of_matches) == (4, 2)
+    # (Read again: the requests above end the session that loaded ``first`` and ``second``.)
+    matches = {d.id: d.ds_meta_data.ds_metrics.number_of_matches for d in FootballDataSet.query.all()}
+    assert (matches[second.id], matches[first_id]) == (4, 2)
     assert "v1.0" in test_client.get(f"/doi/{old.dataset_doi}/").get_data(as_text=True)
     assert "v2.0" in test_client.get(f"/doi/{new.dataset_doi}/").get_data(as_text=True)
 
