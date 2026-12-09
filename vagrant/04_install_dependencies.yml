@@ -50,7 +50,7 @@
         set -e
         source {{ venv_dir }}/bin/activate
         # python3.13-venv already supplies pip. Keep packaging tools inside
-        # this venv rather than replacing Ubuntu's shared Python packages.
+        # this venv rather than replacing shared Python packages from Ubuntu.
         pip install --upgrade pip setuptools
         cd {{ working_dir }}
         pip install -r requirements.txt
