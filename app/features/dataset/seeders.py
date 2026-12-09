@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 from splent_framework.seeders.BaseSeeder import BaseSeeder
 
 from app.features.auth.models import User
+from app.features.dataset import storage
 from app.features.dataset.models import (
     Author,
     BaseDataset,
@@ -133,7 +134,7 @@ class DataSetSeeder(BaseSeeder):
             dataset = next(ds for ds in seeded_datasets if ds.id == feature_model.data_set_id)
             user_id = dataset.user_id
 
-            dest_folder = os.path.join(working_dir, "uploads", f"user_{user_id}", f"dataset_{dataset.id}")
+            dest_folder = storage.version_folder(dataset, user_id)
             os.makedirs(dest_folder, exist_ok=True)
             shutil.copy(os.path.join(src_folder, file_name), dest_folder)
 
