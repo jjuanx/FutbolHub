@@ -1,0 +1,77 @@
+{% extends "base_template.html" %}
+
+{% block title %}New version{% endblock %}
+
+{% block content %}
+
+<div class="row mb-3">
+    <div class="col-12">
+        <a href="{{ url_for('dataset.subdomain_index', doi=dataset.ds_meta_data.dataset_doi) if dataset.ds_meta_data.dataset_doi else url_for('dataset.list_dataset') }}"
+           class="btn btn-outline-secondary btn-sm" style="border-radius: 5px;">
+            <i data-feather="arrow-left" class="center-button-icon"></i>
+            Back to the dataset
+        </a>
+    </div>
+</div>
+
+<div class="card" id="new-version">
+    <div class="card-body">
+        <h1 class="h3"><b>New version of {{ dataset.ds_meta_data.title }}</b></h1>
+        <p class="text-secondary">
+            Current version <span class="badge bg-info">{{ dataset.get_version() }}</span>.
+            Publishing with other files creates version
+            <span class="badge bg-primary">v{{ dataset.ds_meta_data.next_major_version() }}.0</span>
+            with a new DOI. Version {{ dataset.get_version() }} keeps its DOI and its files.
+        </p>
+
+        {% if error %}
+        <div class="alert alert-danger" id="new-version-error">
+            {{ error }}
+            {% if errors %}
+            <ul class="mb-0 mt-2">
+                {% for item in errors[:50] %}
+                <li>{{ item.file }}{% if item.row %}, row {{ item.row }}{% endif %}: {{ item.message }}</li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        {% if form %}
+        <form method="POST" enctype="multipart/form-data" action="{{ url_for('dataset.new_version', dataset_id=dataset.id) }}">
+            {{ form.hidden_tag() }}
+
+            <h2 class="h5 mt-3">Current files</h2>
+            <p class="text-secondary small">Tick a file to remove it from the new version.</p>
+            <ul class="list-group mb-3" id="current-files">
+                {% for file in dataset.files() %}
+                <li class="list-group-item">
+                    <label class="form-check-label">
+                        <input class="form-check-input me-2" type="checkbox" name="remove" value="{{ file.name }}">
+                        {{ file.name }} <small class="text-muted">({{ file.get_formatted_size() }})</small>
+                    </label>
+                </li>
+                {% endfor %}
+            </ul>
+
+            <h2 class="h5">Add or replace files</h2>
+            <p class="text-secondary small">A CSV with the name of a current file replaces it; any other name is added.
+                The files are validated together for season {{ dataset.season }}, as in an upload.</p>
+            <input type="file" class="form-control mb-3" id="files" name="files" accept=".csv" multiple>
+
+            <button type="submit" class="btn btn-primary" id="publish-new-version" style="border-radius: 5px;">
+                <i data-feather="upload-cloud" class="center-button-icon"></i>
+                Publish new version
+            </button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        feather.replace();
+    });
+</script>
+
+{% endblock %}
