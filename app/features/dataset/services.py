@@ -841,9 +841,12 @@ class DataSetService(BaseService):
         return {"status": "ok", "code": 200, "message": "Everything works!"}
 
     def build_download_archive(self, dataset: DataSet) -> tuple[str, str]:
-        """Zip the dataset's uploaded files and return ``(zip_path, filename)``.
+        """Zip the dataset's uploaded files and return ``(tmp_dir, filename)``.
 
-        ``zip_path`` lives under a fresh tempdir; the caller is responsible for
+        A football dataset (#22) is zipped with its original CSV files only; any other file in its
+        folder is left out. A UVL dataset keeps every uploaded file.
+
+        ``tmp_dir`` is a fresh tempdir holding the zip; the caller is responsible for
         sending it (usually via ``send_from_directory``) — Linux keeps the
         inode alive until the response stream drains, so the tempdir can be
         left to OS cleanup.
@@ -857,9 +860,12 @@ class DataSetService(BaseService):
         zip_name = f"dataset_{dataset.id}.zip"
         zip_path = os.path.join(tmp_dir, zip_name)
 
+        only_csv = isinstance(dataset, FootballDataSet)
         with ZipFile(zip_path, "w") as zipf:
             for subdir, _dirs, files in os.walk(source_dir):
                 for filename in files:
+                    if only_csv and not filename.lower().endswith(".csv"):
+                        continue
                     full_path = os.path.join(subdir, filename)
                     relative_path = os.path.relpath(full_path, source_dir)
                     zipf.write(full_path, arcname=os.path.join(zip_name[:-4], relative_path))
