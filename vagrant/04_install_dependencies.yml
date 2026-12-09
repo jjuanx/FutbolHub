@@ -2,9 +2,29 @@
   become: true
 
   tasks:
+    - name: Create the APT keyring directory
+      file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: '0755'
+
+    - name: Download the deadsnakes signing key over HTTPS
+      get_url:
+        url: https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF23C5A6CF475977595C89F51BA6932366A755776
+        dest: /etc/apt/keyrings/deadsnakes.asc
+        mode: '0644'
+        timeout: 30
+
+    - name: Verify the deadsnakes signing key fingerprint
+      command: gpg --show-keys --with-colons /etc/apt/keyrings/deadsnakes.asc
+      register: deadsnakes_signing_key
+      changed_when: false
+      failed_when: "'fpr:::::::::F23C5A6CF475977595C89F51BA6932366A755776:' not in deadsnakes_signing_key.stdout"
+
     - name: Add deadsnakes PPA for installing Python 3.13
       apt_repository:
-        repo: ppa:deadsnakes/ppa
+        repo: "deb [signed-by=/etc/apt/keyrings/deadsnakes.asc] https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu {{ ansible_facts.distribution_release }} main"
+        filename: deadsnakes
         state: present
         update_cache: yes
 
