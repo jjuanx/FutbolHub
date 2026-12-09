@@ -30,10 +30,8 @@ env_file_path = File.expand_path("../../.env", __FILE__)
 puts "Loading .env file from: #{env_file_path}"
 loaded_env_vars = load_env(env_file_path)
 
-# Print only the variables that were loaded from the .env file
-loaded_env_vars.each do |key, value|
-  puts "#{key}: #{value}"
-end
+# Report only the count: the values include database passwords and application secrets.
+puts "Loaded #{loaded_env_vars.length} environment variables (values hidden)"
 
 
 Vagrant.configure("2") do |config|
@@ -48,9 +46,12 @@ Vagrant.configure("2") do |config|
   # Synced folders
   config.vm.synced_folder "../", "/vagrant"
 
-  # Use Ansible for provisioning
-  config.vm.provision "ansible" do |ansible|
-    ansible.playbook = "00_main.yml"
+  # Windows cannot run the remote Ansible provisioner natively. Run Ansible
+  # inside the guest there; Linux/macOS keep the existing host provisioner.
+  windows_host = Vagrant::Util::Platform.windows?
+  config.vm.provision (windows_host ? "ansible_local" : "ansible") do |ansible|
+    # The repository root is synced to /vagrant, not this Vagrantfile's folder.
+    ansible.playbook = windows_host ? "vagrant/00_main.yml" : "00_main.yml"
     ansible.extra_vars = {
       flask_app_name: ENV['FLASK_APP_NAME'],
       flask_env: ENV['FLASK_ENV'],
@@ -63,6 +64,8 @@ Vagrant.configure("2") do |config|
       mariadb_password: ENV['MARIADB_PASSWORD'],
       mariadb_root_password: ENV['MARIADB_ROOT_PASSWORD'],
       working_dir: ENV['WORKING_DIR'],
+      # VirtualBox shares on Windows cannot reliably create venv symlinks.
+      venv_dir: "/home/vagrant/futbolhub_venv",
       # Pinned: autodetection picks the deadsnakes 3.13, which has no apt module
       ansible_python_interpreter: "/usr/bin/python3"
     }
@@ -72,10 +75,14 @@ Vagrant.configure("2") do |config|
   config.vm.provision "shell", inline: <<-SHELL
     ENV_FILE="/vagrant/.env"
     if [ -f $ENV_FILE ]; then
-      export $(cat $ENV_FILE | xargs)
-      while IFS= read -r line; do
-        echo "export $line" >> /etc/profile.d/vagrant_env.sh
-      done < $ENV_FILE
+      # Windows .env files may use CRLF. Do not retain carriage returns in
+      # hostnames/passwords, and replace the profile instead of appending it.
+      : > /etc/profile.d/vagrant_env.sh
+      while IFS= read -r line || [ -n "$line" ]; do
+        line=$(printf '%s' "$line" | tr -d '\\r')
+        case "$line" in ''|'#'*) continue ;; esac
+        printf 'export %s\\n' "$line" >> /etc/profile.d/vagrant_env.sh
+      done < "$ENV_FILE"
     else
       echo "Env file not found: $ENV_FILE"
       exit 1
