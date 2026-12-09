@@ -2,7 +2,7 @@ name: Deploy on Render
 
 on:
   workflow_run:
-    workflows: ['Commits Syntax Checker', 'Python Lint', 'Pytest']
+    workflows: ['Commits Syntax Checker', 'Python Lint', 'Pytest', 'Selenium']
     types: [completed]
     branches: [main]
 
@@ -12,7 +12,7 @@ permissions:
   deployments: write
   issues: write
 
-# The script checks all three results, the current main SHA and previous
+# The script checks all four results, the current main SHA and previous
 # deployments. Events for the same SHA must never call the hook concurrently.
 concurrency:
   group: render-production

@@ -1,5 +1,20 @@
 # Decisiones del Equipo — FutbolHub
 
+### 04/12/2026 — Propuesta de CI obligatorio y protección de ramas (#56)
+
+- El CD exigirá Commits, Lint, Pytest y Selenium para el mismo SHA de main;
+  si Selenium falta o no está verde, no se envía el hook.
+- Configuración propuesta para trunk/main: cuatro checks de GitHub Actions,
+  también para administradores, sin force-push ni borrado; revisión en issues
+  y merges de EGCFlow conservados. Se prueba el SHA de merge antes de publicarlo.
+- **Estado:** código y JSON preparados, 52 tests de scripts correctos.
+  Juan aprueba `51bbe5f` el 09/12. Se incorpora `trunk` (`09dcd86`),
+  con #53 y #54 ya integradas; se conserva en CONTRIBUTING tanto la
+  cobertura de #54 como la política de #56. Pendiente del CI de esta
+  combinación antes de integrar, y de aplicación/ensayo remoto por Juan como
+  administrador. La cuenta actual no tiene ese permiso. Véase la
+  [política y procedimiento](../proteger-ramas.md).
+
 ### 04/12/2026 — Propuesta de sección de tendencias en portada (#46)
 
 - Se utiliza el servicio de #45 para mostrar los cinco datasets con más
