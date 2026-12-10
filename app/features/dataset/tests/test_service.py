@@ -1673,3 +1673,161 @@ def test_import_github_report_blames_an_unsafe_path_without_the_root_directory(
         assert report["../../evil.csv"]["status"] == "rejected"
         assert "zip slip" in report["../../evil.csv"]["reason"]
         assert report["datos/ida.csv"]["status"] == "not_imported"
+
+
+# --------------------------------------------------------------------------
+# Gaps of the upload found in the audit of #57: seeder, write errors and publication
+# --------------------------------------------------------------------------
+
+UVL_EXAMPLES = os.path.join(os.path.dirname(dataset_services.__file__), "uvl_examples")
+
+
+def _seed_users():
+    from app.features.auth.seeders import AuthSeeder
+
+    AuthSeeder().run()
+
+
+def test_dataset_seeder_loads_four_uvl_datasets_with_their_files_in_version_folders(
+    test_app, clean_database, monkeypatch, tmp_path
+):
+    from app.features.dataset.models import DataSet
+    from app.features.dataset.seeders import DataSetSeeder
+
+    shutil.copytree(UVL_EXAMPLES, tmp_path / "app" / "features" / "dataset" / "uvl_examples")
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    with test_app.app_context():
+        _seed_users()
+        DataSetSeeder().run()
+
+        datasets = DataSet.query.order_by(DataSet.id).all()
+        assert [d.ds_meta_data.title for d in datasets] == [f"Sample dataset {i}" for i in range(1, 5)]
+        assert [len(d.feature_models) for d in datasets] == [3, 3, 3, 3]
+        assert len({d.user_id for d in datasets}) == 2  # alternated between user1 and user2
+        for dataset in datasets:
+            assert dataset.ds_meta_data.dataset_doi.startswith("10.1234/dataset")
+            for feature_model in dataset.feature_models:
+                hubfile = feature_model.files[0]
+                path = hubfile.get_path()
+                assert f"{os.sep}v1{os.sep}" in path  # the storage of #34: uploads/user_<id>/dataset_<id>/v1/
+                assert os.path.getsize(path) == hubfile.size
+
+
+def test_dataset_seeder_needs_the_users_first(test_app, clean_database):
+    from app.features.dataset.seeders import DataSetSeeder
+
+    with test_app.app_context():
+        with pytest.raises(Exception, match="seed users first"):
+            DataSetSeeder().run()
+
+
+def test_save_temp_csv_rejects_a_name_that_becomes_too_long_when_it_is_numbered(
+    test_app, clean_database, monkeypatch, tmp_path
+):
+    """At the limit the name is accepted; numbering a repeated one adds " (1)" and goes over it."""
+    monkeypatch.chdir(tmp_path)
+    name = "j" * (dataset_services.MAX_CSV_FILENAME_LENGTH - len(".csv")) + ".csv"
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        service = DataSetService()
+
+        first = service.save_temp_csv(_csv_upload(name), owner)
+        second = service.save_temp_csv(_csv_upload(name), owner)
+
+        assert (first["code"], first["filename"]) == (200, name)
+        assert (second["status"], second["code"]) == ("error", 400)
+        assert "too long" in second["message"]
+        assert os.listdir(owner.temp_folder()) == [name]
+
+
+def _failing_open(fail_on_call):
+    """``open`` that fails on its n-th call to write, as a full disk would; the other calls work."""
+    real_open = open
+    calls = {"n": 0}
+
+    def fake_open(path, mode="r", *args, **kwargs):
+        if "w" in mode:
+            calls["n"] += 1
+            if calls["n"] == fail_on_call:
+                raise OSError("No space left on device")
+        return real_open(path, mode, *args, **kwargs)
+
+    return fake_open
+
+
+def test_save_temp_csv_reports_a_write_error_without_its_details(test_app, clean_database, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(dataset_services, "open", _failing_open(1), raising=False)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+
+        result = DataSetService().save_temp_csv(_csv_upload("ida.csv"), owner)
+
+        assert (result["status"], result["code"]) == ("error", 500)
+        assert result["message"] == "The file could not be saved"
+        assert os.listdir(owner.temp_folder()) == []
+
+
+def test_save_temp_zip_removes_what_it_wrote_when_a_later_file_cannot_be_saved(
+    test_app, clean_database, monkeypatch, tmp_path
+):
+    """All or none: the CSV already written is removed when the next one fails."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(dataset_services, "open", _failing_open(2), raising=False)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+
+        result = DataSetService().save_temp_zip(_zip_upload({"ida.csv": CSV_IDA, "vuelta.csv": CSV_VUELTA}), owner)
+
+        assert (result["status"], result["code"]) == ("error", 500)
+        assert result["message"] == "The files could not be saved"
+        assert os.listdir(owner.temp_folder()) == []
+
+
+def test_upload_football_dataset_turns_an_invalid_value_into_a_400_and_saves_nothing(
+    test_app, clean_database, monkeypatch, tmp_path
+):
+    def rejecting_dataset(**_kwargs):
+        raise ValueError("data_source must be at most 255 characters, got 300")
+
+    monkeypatch.setattr(dataset_services, "FootballDataSet", rejecting_dataset)
+    with test_app.app_context():
+        result = _upload_two_files(tmp_path, monkeypatch)
+
+        assert (result["status"], result["code"]) == ("error", 400)
+        assert "at most 255 characters" in result["message"]
+        assert FootballDataSet.query.count() == 0
+        assert sorted(os.listdir(tmp_path / "temp")) == ["ida.csv", "vuelta.csv"]  # still there to fix and retry
+
+
+def test_a_deposition_without_concept_leaves_the_football_dataset_local(
+    test_app, clean_database, monkeypatch, tmp_path
+):
+    with test_app.app_context():
+        with (
+            patch(f"{ZENODO}.create_new_deposition", return_value={"id": 7}),
+            patch(f"{ZENODO}.upload_dataset_file") as upload,
+        ):
+            result = _upload_two_files(tmp_path, monkeypatch)
+
+        assert (result["status"], result["code"]) == ("ok", 200)
+        upload.assert_not_called()
+        meta = FootballDataSet.query.one().ds_meta_data
+        assert (meta.deposition_id, meta.concept_rec_id, meta.dataset_doi) == (None, None, None)
+
+
+def test_a_concept_that_is_not_a_number_leaves_the_football_dataset_saved_and_partial(
+    test_app, clean_database, monkeypatch, tmp_path
+):
+    with test_app.app_context():
+        with (
+            patch(f"{ZENODO}.create_new_deposition", return_value={"id": 7, "conceptrecid": "seis"}),
+            patch(f"{ZENODO}.upload_dataset_file") as upload,
+        ):
+            result = _upload_two_files(tmp_path, monkeypatch)
+
+        assert (result["status"], result["code"]) == ("partial", 200)
+        assert "concept is invalid or already in use" in result["message"]
+        upload.assert_not_called()
+        meta = FootballDataSet.query.one().ds_meta_data
+        assert (meta.concept_rec_id, meta.dataset_doi) == (None, None)
