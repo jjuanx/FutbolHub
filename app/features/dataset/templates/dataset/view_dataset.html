@@ -34,6 +34,13 @@
             <i data-feather="edit-2" class="center-button-icon"></i>
             Edit metadata
         </a>
+        {% if dataset.dataset_type == 'football' and dataset.ds_meta_data.dataset_doi and dataset.ds_meta_data.concept_rec_id and dataset.is_latest_version() %}
+        <a href="{{ url_for('dataset.new_version', dataset_id=dataset.id) }}" class="btn btn-outline-primary btn-sm ms-1"
+           id="new_version" style="border-radius: 5px;">
+            <i data-feather="layers" class="center-button-icon"></i>
+            New version
+        </a>
+        {% endif %}
     </div>
     {% endif %}
 

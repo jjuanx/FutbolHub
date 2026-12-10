@@ -14,8 +14,8 @@ from flask import (
 )
 from flask_login import current_user, login_required
 
-from app.features.dataset import dataset_bp
-from app.features.dataset.forms import DataSetForm, EditDataSetForm, FootballDataSetForm
+from app.features.dataset import dataset_bp, versioning
+from app.features.dataset.forms import DataSetForm, EditDataSetForm, FootballDataSetForm, NewVersionForm
 from app.features.dataset.services import (
     DataSetService,
     DOIMappingService,
@@ -69,6 +69,40 @@ def list_dataset():
         datasets=dataset_service.get_synchronized(current_user.id),
         local_datasets=dataset_service.get_unsynchronized(current_user.id),
     )
+
+
+@dataset_bp.route("/dataset/<int:dataset_id>/new-version", methods=["GET", "POST"])
+@login_required
+def new_version(dataset_id):
+    """Publish a new major version of a football dataset with other CSV files (#35)."""
+    dataset = dataset_service.get_or_404(dataset_id)
+    if dataset.user_id != current_user.id:
+        abort(403)
+    form = NewVersionForm()
+    try:
+        versioning.check_can_publish_new_version(dataset, current_user)
+    except versioning.NewVersionError as exc:
+        return render_template("dataset/new_version.html", dataset=dataset, form=None, error=exc.message), exc.code
+
+    if request.method == "POST":
+        if not form.validate_on_submit():
+            return render_template("dataset/new_version.html", dataset=dataset, form=form, error="Invalid form"), 400
+        uploads = [
+            (file.filename, file.read(versioning.MAX_VERSION_CSV_SIZE + 1))
+            for file in request.files.getlist("files")
+            if file and file.filename
+        ]
+        try:
+            new_dataset = versioning.publish_new_version(dataset, uploads, request.form.getlist("remove"), current_user)
+        except versioning.NewVersionError as exc:
+            page = render_template(
+                "dataset/new_version.html", dataset=dataset, form=form, error=exc.message, errors=exc.errors
+            )
+            return page, exc.code
+        flash(f"Version {new_dataset.get_version()} published with a new DOI.", "success")
+        return redirect(url_for("dataset.subdomain_index", doi=new_dataset.ds_meta_data.dataset_doi))
+
+    return render_template("dataset/new_version.html", dataset=dataset, form=form)
 
 
 @dataset_bp.route("/dataset/<int:dataset_id>/edit", methods=["GET", "POST"])
