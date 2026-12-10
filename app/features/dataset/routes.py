@@ -15,7 +15,9 @@ from flask import (
 from flask_login import current_user, login_required
 
 from app.features.dataset import dataset_bp, versioning
+from app.features.dataset.export import DatasetExportError, build_json_export, dumps_json_export
 from app.features.dataset.forms import DataSetForm, EditDataSetForm, FootballDataSetForm, NewVersionForm
+from app.features.dataset.models import FootballDataSet
 from app.features.dataset.services import (
     DataSetService,
     DOIMappingService,
@@ -176,20 +178,47 @@ def delete():
     return jsonify(payload), result["code"]
 
 
+def _record_download(dataset_id, resp, cookie):
+    """Set the download cookie on the response and record the download once per browser."""
+    if not request.cookies.get("download_cookie"):
+        # Two years, matching hubfile: a session cookie made the download
+        # dedupe reset whenever the browser closed.
+        resp.set_cookie("download_cookie", cookie, max_age=60 * 60 * 24 * 365 * 2)
+    DSDownloadRecordService().record_download(current_user, dataset_id, cookie)
+    return resp
+
+
 @dataset_bp.route("/dataset/download/<int:dataset_id>", methods=["GET"])
 def download_dataset(dataset_id):
+    """ZIP with the dataset's files; a football dataset downloads its original CSV files (#22)."""
     dataset = dataset_service.get_or_404(dataset_id)
     tmp_dir, zip_name = dataset_service.build_download_archive(dataset)
 
     cookie = request.cookies.get("download_cookie") or str(uuid.uuid4())
     resp = make_response(send_from_directory(tmp_dir, zip_name, as_attachment=True, mimetype="application/zip"))
-    if not request.cookies.get("download_cookie"):
-        # Two years, matching hubfile: a session cookie made the download
-        # dedupe reset whenever the browser closed.
-        resp.set_cookie("download_cookie", cookie, max_age=60 * 60 * 24 * 365 * 2)
+    return _record_download(dataset_id, resp, cookie)
 
-    DSDownloadRecordService().record_download(current_user, dataset_id, cookie)
-    return resp
+
+@dataset_bp.route("/dataset/download/<int:dataset_id>/json", methods=["GET"])
+def download_dataset_json(dataset_id):
+    """JSON export of a football dataset: metadata, matches and standings (#22).
+
+    Public like the ZIP download, and it counts as a download of the dataset too.
+    """
+    dataset = dataset_service.get_or_404(dataset_id)
+    if not isinstance(dataset, FootballDataSet):
+        abort(404)
+    try:
+        document = build_json_export(dataset)
+    except DatasetExportError as error:
+        logger.warning("JSON export of dataset %s failed: %s", dataset_id, error)
+        return jsonify({"message": "Los ficheros CSV del dataset no son válidos, no se puede exportar."}), 422
+
+    cookie = request.cookies.get("download_cookie") or str(uuid.uuid4())
+    resp = make_response(dumps_json_export(document))
+    resp.mimetype = "application/json"
+    resp.headers["Content-Disposition"] = f"attachment; filename=dataset_{dataset_id}.json"
+    return _record_download(dataset_id, resp, cookie)
 
 
 @dataset_bp.route("/doi/<path:doi>/", methods=["GET"])
