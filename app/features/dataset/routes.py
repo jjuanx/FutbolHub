@@ -48,6 +48,7 @@ def upload_dataset():
             return jsonify({"message": form.errors}), 400
 
         result = dataset_service.upload_football_dataset(form=form, current_user=current_user)
+        _flash_if_partial(result)
         payload = {"message": result["message"]}
         if "errors" in result:
             payload["errors"] = result["errors"]
@@ -58,7 +59,14 @@ def upload_dataset():
         return jsonify({"message": form.errors}), 400
 
     result = dataset_service.upload_dataset(form=form, current_user=current_user)
+    _flash_if_partial(result)
     return jsonify({"message": result["message"]}), result["code"]
+
+
+def _flash_if_partial(result: dict) -> None:
+    """A "partial" upload answers 200, so the page goes on to the list: tell the user there (#61)."""
+    if result.get("status") == "partial":
+        flash(f"{result['message']}. It is listed under your unsynchronized datasets.", "warning")
 
 
 @dataset_bp.route("/dataset/list", methods=["GET", "POST"])

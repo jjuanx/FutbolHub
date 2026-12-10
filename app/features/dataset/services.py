@@ -52,6 +52,30 @@ from app.features.resultsfile.models import ResultsFile
 
 logger = logging.getLogger(__name__)
 
+# Messages of a "partial" upload (#61): the dataset is saved in the hub but not published in Zenodo/Fakenodo.
+# They never carry the text of the exception, which can include the URL with the access token (#38).
+PARTIAL_CONCEPT_MESSAGE = (
+    "The dataset was saved, but its Zenodo concept is invalid or already in use, so it was not published"
+)
+PARTIAL_PUBLISH_MESSAGE = "The dataset was saved, but it could not be published in Zenodo"
+
+
+def _discard_draft(zenodo, deposition_id, dataset_id) -> None:
+    """Delete a deposition that will not be published, so no orphan draft stays in Zenodo/Fakenodo (#61).
+
+    Best effort: the upload already failed, so a failure here is only logged (by type, see #38).
+    """
+    try:
+        zenodo.delete_deposition(deposition_id)
+    except Exception as exc:
+        logger.error(
+            "The draft deposition %s of dataset %s could not be deleted (%s)",
+            deposition_id,
+            dataset_id,
+            type(exc).__name__,
+        )
+
+
 # What an owner can edit (#37). The football fields only apply to football datasets.
 EDITABLE_METADATA_FIELDS = ("title", "description", "publication_type", "publication_doi", "tags")
 EDITABLE_FOOTBALL_FIELDS = ("competition", "country", "data_source")
@@ -771,8 +795,8 @@ class DataSetService(BaseService):
         except (ValueError, IntegrityError) as exc:
             self.dsmetadata_repository.session.rollback()
             logger.error("The concept of dataset %s could not be stored (%s)", dataset.id, type(exc).__name__)
-            message = "The dataset was saved, but its Zenodo concept is invalid or already in use"
-            return {"status": "partial", "code": 200, "message": message, "dataset_id": dataset.id}
+            _discard_draft(zenodo, deposition_id, dataset.id)
+            return {"status": "partial", "code": 200, "message": PARTIAL_CONCEPT_MESSAGE, "dataset_id": dataset.id}
 
         try:
             for name in filenames:
@@ -786,8 +810,7 @@ class DataSetService(BaseService):
             )
         except Exception as exc:
             logger.error("Dataset %s could not be published (%s)", dataset.id, type(exc).__name__)
-            message = "The dataset was saved, but it could not be published in Zenodo"
-            return {"status": "partial", "code": 200, "message": message, "dataset_id": dataset.id}
+            return {"status": "partial", "code": 200, "message": PARTIAL_PUBLISH_MESSAGE, "dataset_id": dataset.id}
         return ok
 
     def delete_temp_file(self, filename: str, current_user) -> dict:
@@ -841,9 +864,9 @@ class DataSetService(BaseService):
                 # Not a number, or already stored (Fakenodo restarts its ids when its store is cleared).
                 # Keep the dataset local and do not publish a deposition that cannot be tracked.
                 self.dsmetadata_repository.session.rollback()
-                logger.exception("Exception while storing the Zenodo concept: %s", exc)
-                msg = "the dataset was saved, but its Zenodo concept is invalid or already in use"
-                return {"status": "partial", "code": 200, "message": msg}
+                logger.error("The concept of dataset %s could not be stored (%s)", dataset.id, type(exc).__name__)
+                _discard_draft(zenodo, deposition_id, dataset.id)
+                return {"status": "partial", "code": 200, "message": PARTIAL_CONCEPT_MESSAGE}
             try:
                 for feature_model in dataset.feature_models:
                     zenodo.upload_file(dataset, deposition_id, feature_model)
@@ -855,9 +878,10 @@ class DataSetService(BaseService):
                     dataset_concept_doi=deposition.get("conceptdoi"),
                 )
             except Exception as exc:
-                msg = f"could not upload feature models to Zenodo and update DOI: {exc}"
-                # The local dataset already exists; surface a 200 with a warning.
-                return {"status": "partial", "code": 200, "message": msg}
+                # The local dataset already exists and keeps its deposition, so it can be published later.
+                # Only the type of the error is logged: its text can carry the URL with the token (#38).
+                logger.error("Dataset %s could not be published (%s)", dataset.id, type(exc).__name__)
+                return {"status": "partial", "code": 200, "message": PARTIAL_PUBLISH_MESSAGE}
 
         # ── Clean up the user's temp folder ─────────────────────────────
         temp_path = current_user.temp_folder()
