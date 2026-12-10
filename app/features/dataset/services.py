@@ -849,7 +849,8 @@ class DataSetService(BaseService):
         try:
             zenodo_data = zenodo.create_new_deposition(dataset) or {}
         except Exception as exc:
-            logger.exception("Exception while creating deposition in Zenodo: %s", exc)
+            # Only the type: the text (and the traceback) can carry the URL with the token (#61).
+            logger.error("The deposition of dataset %s could not be created (%s)", dataset.id, type(exc).__name__)
 
         if zenodo_data.get("conceptrecid"):
             deposition_id = zenodo_data.get("id")

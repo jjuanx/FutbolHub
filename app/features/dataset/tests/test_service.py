@@ -1761,6 +1761,31 @@ def test_upload_dataset_does_not_show_nor_log_the_error_text_when_publishing_fai
     assert sentinel not in caplog.text
 
 
+def test_upload_dataset_does_not_log_the_error_text_when_the_deposition_cannot_be_created(
+    test_app, clean_database, monkeypatch, tmp_path, caplog
+):
+    """Zenodo down: the error of the request carries the URL with the token; only its type is logged."""
+    sentinel = "sentinel-token-61-create-do-not-log"
+
+    class FailingCreate(_FakeZenodo):
+        def create_new_deposition(self, dataset):
+            raise Exception(f"https://zenodo.org/api/deposit/depositions?access_token={sentinel}")
+
+    monkeypatch.chdir(tmp_path)
+    caplog.set_level(logging.DEBUG)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner)
+
+        result = _upload_with(FailingCreate, dataset, owner, monkeypatch)
+
+        assert result["code"] == 200
+        assert sentinel not in result["message"]
+        assert DSMetaDataRepository().get_by_id(dataset.ds_meta_data_id).deposition_id is None
+    assert "could not be created (Exception)" in caplog.text
+    assert sentinel not in caplog.text
+
+
 def test_a_football_dataset_deletes_the_draft_when_the_concept_cannot_be_stored(
     test_app, clean_database, monkeypatch, tmp_path
 ):
