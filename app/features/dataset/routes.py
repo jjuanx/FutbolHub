@@ -14,9 +14,9 @@ from flask import (
 )
 from flask_login import current_user, login_required
 
-from app.features.dataset import dataset_bp
+from app.features.dataset import dataset_bp, versioning
 from app.features.dataset.export import DatasetExportError, build_json_export, dumps_json_export
-from app.features.dataset.forms import DataSetForm, EditDataSetForm, FootballDataSetForm
+from app.features.dataset.forms import DataSetForm, EditDataSetForm, FootballDataSetForm, NewVersionForm
 from app.features.dataset.models import FootballDataSet
 from app.features.dataset.services import (
     DataSetService,
@@ -71,6 +71,40 @@ def list_dataset():
         datasets=dataset_service.get_synchronized(current_user.id),
         local_datasets=dataset_service.get_unsynchronized(current_user.id),
     )
+
+
+@dataset_bp.route("/dataset/<int:dataset_id>/new-version", methods=["GET", "POST"])
+@login_required
+def new_version(dataset_id):
+    """Publish a new major version of a football dataset with other CSV files (#35)."""
+    dataset = dataset_service.get_or_404(dataset_id)
+    if dataset.user_id != current_user.id:
+        abort(403)
+    form = NewVersionForm()
+    try:
+        versioning.check_can_publish_new_version(dataset, current_user)
+    except versioning.NewVersionError as exc:
+        return render_template("dataset/new_version.html", dataset=dataset, form=None, error=exc.message), exc.code
+
+    if request.method == "POST":
+        if not form.validate_on_submit():
+            return render_template("dataset/new_version.html", dataset=dataset, form=form, error="Invalid form"), 400
+        uploads = [
+            (file.filename, file.read(versioning.MAX_VERSION_CSV_SIZE + 1))
+            for file in request.files.getlist("files")
+            if file and file.filename
+        ]
+        try:
+            new_dataset = versioning.publish_new_version(dataset, uploads, request.form.getlist("remove"), current_user)
+        except versioning.NewVersionError as exc:
+            page = render_template(
+                "dataset/new_version.html", dataset=dataset, form=form, error=exc.message, errors=exc.errors
+            )
+            return page, exc.code
+        flash(f"Version {new_dataset.get_version()} published with a new DOI.", "success")
+        return redirect(url_for("dataset.subdomain_index", doi=new_dataset.ds_meta_data.dataset_doi))
+
+    return render_template("dataset/new_version.html", dataset=dataset, form=form)
 
 
 @dataset_bp.route("/dataset/<int:dataset_id>/edit", methods=["GET", "POST"])
@@ -199,7 +233,7 @@ def subdomain_index(doi):
 
     # Save the cookie to the user's browser
     user_cookie = ds_view_record_service.create_cookie(dataset=dataset)
-    resp = make_response(render_template("dataset/view_dataset.html", dataset=dataset))
+    resp = make_response(_render_dataset(dataset))
     resp.set_cookie("view_cookie", user_cookie, max_age=60 * 60 * 24 * 365 * 2)
 
     return resp
@@ -215,4 +249,10 @@ def get_unsynchronized_dataset(dataset_id):
     if not dataset:
         abort(404)
 
-    return render_template("dataset/view_dataset.html", dataset=dataset)
+    return _render_dataset(dataset)
+
+
+def _render_dataset(dataset):
+    """The dataset page (#20): the common blocks, and the football block for a football dataset."""
+    football = dataset_service.football_view(dataset) if dataset.dataset_type == "football" else None
+    return render_template("dataset/view_dataset.html", dataset=dataset, football=football)

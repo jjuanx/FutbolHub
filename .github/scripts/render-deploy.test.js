@@ -48,7 +48,7 @@ function fixture() {
   return { state, options };
 }
 
-test('requires all three completed successes from the same main push', () => {
+test('requires all four completed successes from the same main push', () => {
   assert.equal(ciIsGreen(greenRuns(), SHA), true);
   assert.equal(ciIsGreen(greenRuns().slice(1), SHA), false);
   for (const change of [{ conclusion: 'failure' }, { conclusion: 'cancelled' },
@@ -56,6 +56,20 @@ test('requires all three completed successes from the same main push', () => {
     const runs = greenRuns();
     Object.assign(runs[0], change);
     assert.equal(ciIsGreen(runs, SHA), false);
+  }
+});
+
+test('three green workflows cannot deploy while Selenium is absent, pending or red', async () => {
+  const path = '.github/workflows/CI_selenium.yml';
+  const threeGreen = greenRuns().filter(run => run.path !== path);
+  for (const selenium of [null, { status: 'in_progress', conclusion: null },
+    { status: 'completed', conclusion: 'failure' }, { status: 'completed', conclusion: 'cancelled' }]) {
+    const { state, options } = fixture();
+    state.runs = [...threeGreen];
+    if (selenium) state.runs.push({ ...threeGreen[0], id: 100, path, ...selenium });
+    assert.equal(await runDeployment(options), 'skipped');
+    assert.equal(state.calls.length, 0);
+    assert.equal(state.createdDeployment, undefined);
   }
 });
 

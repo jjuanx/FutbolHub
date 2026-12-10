@@ -151,6 +151,9 @@ class BaseDatasetRepository(BaseRepository):
     def __init__(self):
         super().__init__(BaseDataset)
 
+    def get_all(self) -> list[BaseDataset]:
+        return self.model.query.order_by(self.model.id).all()
+
     def get_versions(self, concept_rec_id: int) -> list[BaseDataset]:
         """Every version that shares the concept, oldest first (#33, #36)."""
         if concept_rec_id is None:
