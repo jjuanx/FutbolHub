@@ -295,6 +295,46 @@ def test_api_returns_a_single_dataset_or_404(test_client):
     assert missing.get_json()["message"] == "DataSet not found"
 
 
+def test_api_serves_football_datasets_too(test_client, monkeypatch, tmp_path):
+    dataset_id = _make_football_dataset(test_client, monkeypatch, tmp_path, _LEAGUE_CSV)
+    with test_client.application.app_context():
+        DSDownloadRecordRepository().create(
+            user_id=None,
+            dataset_id=dataset_id,
+            download_date=datetime(2026, 10, 5, tzinfo=timezone.utc),
+            download_cookie="cookie-a",
+        )
+
+    found = test_client.get(f"/api/v1/datasets/{dataset_id}")
+    assert found.status_code == 200
+    assert found.get_json()["name"] == "Liga de prueba 2024-25"
+    assert [file["file_name"] for file in found.get_json()["files"]] == ["liga.csv"]
+
+    listed = test_client.get("/api/v1/datasets/").get_json()["items"]
+    assert [item["dataset_id"] for item in listed] == [dataset_id]
+
+    stats = test_client.get(f"/api/v1/datasets/{dataset_id}/stats")
+    assert stats.status_code == 200
+    assert stats.get_json() == {
+        "downloads": {"total": 1, "by_month": {"2026-10": 1}},
+        "views": {"total": 0, "by_month": {}},
+    }
+
+
+@pytest.mark.parametrize("method", ["post", "put", "delete"])
+def test_api_does_not_let_anyone_write_datasets(test_client, method):
+    with test_client.application.app_context():
+        owner = UserRepository().create(email="api-owner@example.com", password="pass")
+        dataset_id = _make_dataset(owner.id, title="Untouchable", doi="10.1234/untouchable").id
+    url = "/api/v1/datasets/" if method == "post" else f"/api/v1/datasets/{dataset_id}"
+
+    response = getattr(test_client, method)(url, json={"user_id": 999})
+
+    assert response.status_code == 405
+    with test_client.application.app_context():
+        assert DataSetRepository().get_by_id(dataset_id).user_id != 999
+
+
 # --------------------------------------------------------------------------
 # Edit metadata (#37)
 # --------------------------------------------------------------------------
