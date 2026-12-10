@@ -173,7 +173,6 @@
                 </div>
                 {% endif %}
 
-                {% if dataset.metadata_changes %}
                 {% if versions | length > 1 %}
                 <div class="row mb-2" id="versions">
                     <div class="col-12">
@@ -210,6 +209,7 @@
                 </div>
                 {% endif %}
 
+                {% if dataset.metadata_changes %}
                 <div class="row mb-2" id="metadata-history">
                     <div class="col-12">
                         <span class="text-secondary">Change history</span>
