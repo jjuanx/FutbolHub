@@ -115,7 +115,7 @@ Puntos:
 
 Evidencia: `https://github.com/jjuanx/FutbolHub/releases` (0.1.0 y 0.2.0). La
 #38 está en la 0.2.0: `git merge-base --is-ancestor 5afbccd 0.2.0` termina con
-éxito. Las #35, #43 a #46 no están en la 0.2.0 y llegan con la 1.0.0.
+éxito. Las #22, #35 y #43 a #46 no están en la 0.2.0 y llegan con la 1.0.0.
 
 ## Diapositiva 7. Despliegue continuo (Manuel, 0:40)
 
@@ -171,10 +171,10 @@ Evidencia: `docs/wiki/Home.md` y `docs/wiki/Decisiones.md`.
 ## Diapositiva 10. Qué queda abierto (Juan Pozo, cierre)
 
 No es obligatoria, pero da credibilidad: se dice qué está sin terminar.
-Abiertas el 10/12/2026: #13 (entrega 1.0.0), #14 (esta preparación), #22
-(descarga CSV y JSON, aprobada y sin integrar), #36 (historial de versiones),
-#50, #51 y #52 (proceso y MariaDB/TLS), #56 (protección de ramas), #57 (pruebas
-por miembro) y #61 (subida parcial). Actualizar la lista el día de la defensa
+Abiertas el 10/12/2026: #13 (entrega 1.0.0), #14 (esta preparación), #36
+(historial de versiones, aprobada y sin integrar), #50, #51 y #52 (proceso y
+MariaDB/TLS), #56 (protección de ramas), #57 (pruebas por miembro) y #61
+(subida parcial, con cambios solicitados). Actualizar la lista el día de la defensa
 con `gh issue list --state open`.
 
 ## Cómo está contado en 4:00

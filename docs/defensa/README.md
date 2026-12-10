@@ -50,12 +50,14 @@ probado en el CI y desplegado en Render» no es cierta. Detalle por
 funcionalidad en el apartado 1 del [guion de la demo](guion-demo.md).
 
 Pendientes que afectan a la demo y se enseñan solo si están integrados a fecha
-de la grabación: #22 (descarga CSV y exportación a JSON), #36 (historial de
-versiones) y #61 (aviso de subida parcial). Cada tramo propone su plan B.
+de la grabación: #36 (historial de versiones, aprobada y sin integrar) y #61
+(aviso de subida parcial, con cambios solicitados). Cada tramo propone su plan
+B. La #22 (descarga CSV y exportación a JSON) ya está en `trunk` (`92a9ba5`),
+pero no en Render.
 
 Las discrepancias entre el reparto acordado y el código (números de WI,
-Fakenodo en Render, ZIP todo o nada, ranking solo por descargas, descarga
-en ZIP, ensayo con una semana de antelación) están en el apartado 7 del
+Fakenodo en Render, ZIP todo o nada, ranking solo por descargas, contador
+único por navegador, ensayo con una semana de antelación) están en el apartado 7 del
 [guion de la defensa](guion-defensa.md) para decidirlas con el equipo.
 
 ## Cómo se ha comprobado

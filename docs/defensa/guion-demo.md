@@ -51,15 +51,15 @@ con Fakenodo, usuarios y datos sembrados (`rosemary db:seed`), en
 | Subir ZIP con protección zip slip y zip bomb | #30 | Sí | Sí |
 | Importar desde GitHub, informe de importados y rechazados | #31, #32 | Sí | **No** |
 | Versionado mayor: modelo, ficheros por versión, nueva versión | #33, #34, #35 | Sí | #33 sí, **#34 y #35 no** |
-| Historial de versiones y concept DOI que abre la última | #36 | **No: en revisión** (`36-historial-versiones`) | No |
-| Aviso de subida parcial sin borrador huérfano | #61 | **No: en revisión** (`61-aviso-subida-parcial`) | No |
+| Historial de versiones y concept DOI que abre la última | #36 | **No: aprobada, sin integrar** (`36-historial-versiones`) | No |
+| Aviso de subida parcial sin borrador huérfano | #61 | **No: cambios solicitados** (`61-aviso-subida-parcial`) | No |
 | Búsqueda avanzada y filtros en la URL | #21, #40, #41, #42 | Sí | Sí |
 | Contador de descargas y visitas, API de estadísticas | #43, #44, #60 | Sí | **No** |
 | Ranking de tendencias y sección en la portada | #45, #46 | Sí | **No** |
-| Descarga en CSV y exportación a JSON | #22 | **No: aprobada, sin integrar** | No |
+| Descarga en CSV y exportación a JSON | #22 | Sí (`92a9ba5`, 10/12) | **No** |
 
 Lo que esté en la columna `trunk` llegará a Render con la 1.0.0. Lo que esté
-«en revisión» o «sin integrar» se enseña **solo si está integrado a fecha de la
+«sin integrar» o «cambios solicitados» se enseña **solo si está integrado a fecha de la
 grabación**; en cada tramo se indica el plan B.
 
 ## 2. Cronograma (9:30)
@@ -179,8 +179,8 @@ Notas:
 
 ## 6. Tramo 4. Alejandro (4:45 a 6:20): versionado mayor
 
-Funcionalidad: #33, #34, #35 (integradas en `trunk`), #36 (en revisión) y #61
-(en revisión). Se continúa con el dataset de los tramos 1 y 2.
+Funcionalidad: #33, #34, #35 (integradas en `trunk`), #36 (aprobada, sin
+integrar) y #61 (con cambios solicitados). Se continúa con el dataset de los tramos 1 y 2.
 
 | Tiempo | Pantalla | Qué se hace | Qué se dice |
 |---|---|---|---|
@@ -233,11 +233,12 @@ Notas:
 ## 8. Tramo 6. Juan Pozo (7:55 a 9:30): contador de descargas y cierre
 
 Funcionalidad: #43 (contadores), #44 (API de estadísticas), #60 (API para
-datasets de fútbol). Cierre del proceso: CI y Render.
+datasets de fútbol) y #22 (descarga en CSV y exportación a JSON). Cierre del
+proceso: CI y Render.
 
 | Tiempo | Pantalla | Qué se hace | Qué se dice |
 |---|---|---|---|
-| 7:55 a 8:20 | Página del dataset en una **ventana de incógnito** (o un navegador distinto del usado hasta ahora) | Anotar «N downloads · M views», pulsar «Download all» (ZIP), recargar: N+1 | «El contador cuenta descargas únicas por navegador» |
+| 7:55 a 8:20 | Página del dataset en una **ventana de incógnito** (o un navegador distinto del usado hasta ahora) | Anotar «N downloads · M views», pulsar «Descargar CSV», recargar: N+1. Señalar al lado el botón «Exportar JSON» | «El contador cuenta descargas únicas por navegador» |
 | 8:20 a 8:50 | Pestaña nueva | Abrir `/api/v1/datasets/<id>/stats`: `{"downloads": {"total": N, "by_month": {"2026-12": N}}, "views": {...}}`. Abrir también `/api/v1/datasets/<id>` y `/api/v1/datasets/` | «La API es de solo lectura (#60) y expone descargas y visitas por mes» |
 | 8:50 a 9:05 | Portada `/` | Recargar «Trending datasets»: el dataset sube con las descargas nuevas (si está dentro de la ventana) | **Frase clave:** «Las descargas se registran y se exponen por API; son los datos que usa el ranking de tendencias» |
 | 9:05 a 9:30 | `GET /health` y la release 1.0.0 | Mostrar `{"commit": "<SHA>", "status": "ok"}` con el SHA de la etiqueta `1.0.0`. Mostrar el CI en verde de `main` y la release | **Frase final:** «Todo está integrado, probado en el CI y desplegado en Render» |
@@ -247,15 +248,21 @@ Notas:
 - La deduplicación es por (usuario o anónimo, dataset, cookie): descargar dos
   veces en el mismo navegador **no** sube el contador. Por eso la ventana de
   incógnito. Con el mismo navegador el contador no se mueve y parece un fallo.
-- En trunk, «Download all» baja un **ZIP** con los ficheros. El botón «Descargar
-  CSV» y la exportación a JSON son de #22, que no está integrada: no
-  nombrarlos como existentes (nota «solo si está integrado a fecha de la
-  grabación»). Cada fichero tiene además su botón CSV de descarga
-  (`/file/download/<id>`), que usa el contador de ficheros, no el del dataset.
+- En un dataset de fútbol (#22), «Descargar CSV» baja un **ZIP**
+  `dataset_<id>.zip` con los CSV originales y «Exportar JSON»
+  (`/dataset/download/<id>/json`) baja metadatos, partidos y clasificación
+  ([formato](../exportacion-csv-json.md)). Las dos cuentan como descarga del
+  dataset, y desde el mismo navegador **cuentan una sola vez**: pulsar el JSON
+  después del CSV no sube el contador. Los datasets UVL siguen teniendo
+  «Download all».
+- Cada fichero tiene además su botón «CSV» (`/file/download/<id>`), que usa
+  el contador de ficheros, no el del dataset: no usarlo para esta prueba.
+- #22 **no está en la 0.2.0**: en Render sigue «Download all» hasta que se
+  despliegue la 1.0.0.
 - La frase final solo es cierta si `/health` muestra el SHA de la 1.0.0 y los
   cuatro CI de `main` están en verde. Con la 0.2.0 en Render **no** se puede
-  decir «todo está integrado»: faltan #24, #31, #32, #34, #35, #43 a #46 y
-  #20, que están en `trunk`.
+  decir «todo está integrado»: faltan #20, #22, #24, #31, #32, #34, #35, #43
+  a #46 y #60, que están en `trunk`.
 - Plan B si `/health` o Render no responden (el plan gratuito se duerme tras
   un rato sin tráfico y la primera carga tarda): enseñar en su lugar la
   captura de `/health`, la release y las ejecuciones de Actions anotadas en
@@ -274,7 +281,8 @@ Notas:
 | Dataset por DOI | `/doi/<doi>/` | ídem |
 | Editar metadatos | `/dataset/<id>/edit` | ídem |
 | Versión nueva | `/dataset/<id>/new-version` | ídem |
-| Descargar (ZIP) | `/dataset/download/<id>` | ídem |
+| Descargar CSV (ZIP) | `/dataset/download/<id>` | ídem |
+| Exportar JSON (solo fútbol) | `/dataset/download/<id>/json` | ídem, `docs/exportacion-csv-json.md` |
 | Explorar | `/explore` (filtros en la query string, `format=json`) | `app/features/explore/routes.py` |
 | API de datasets | `/api/v1/datasets/`, `/api/v1/datasets/<id>` | `app/features/dataset/api.py` |
 | API de estadísticas | `/api/v1/datasets/<id>/stats` | ídem |

@@ -184,7 +184,8 @@ ensayo: una para aprender el orden de clics y otra para ajustarse al tiempo.
       pestaña; el equipo de la búsqueda existe en los datos. Nombre exacto
       probado (`Sevilla FC`).
 - [ ] **Juan Pozo (tramo 6).** Contador antes y después con la ventana de
-      incógnito; `/api/v1/datasets/<id>/stats` con los totales; `/health` con
+      incógnito, pulsando «Descargar CSV»; «Exportar JSON» descarga el fichero;
+      `/api/v1/datasets/<id>/stats` con los totales; `/health` con
       el SHA de `1.0.0`; CI de `main` en verde; release `1.0.0` publicada.
 
 ## 4. Antes de grabar o defender
@@ -216,7 +217,7 @@ ensayo: una para aprender el orden de clics y otra para ajustarse al tiempo.
 | Los datasets de Render no tienen ficheros | Hubo un despliegue después de crearlos: volver a subirlos |
 | El contador no sube | Es el mismo navegador: usar incógnito u otro navegador |
 | Importar de GitHub falla | Usar el vídeo guardado y decir qué error era; probar `zip_correcto.zip` |
-| #22, #36 o #61 no están integradas | No enseñarlas; seguir el plan B de cada tramo en `guion-demo.md` |
+| #36 o #61 no están integradas | No enseñarlas; seguir el plan B de cada tramo en `guion-demo.md` |
 | Pregunta individual que no se sabe | Decir qué se sabe, dónde está el código y a quién del equipo pertenece (acta, sección 6, norma 6) |
 
 ## 6. Ensayo y registro en el diario
