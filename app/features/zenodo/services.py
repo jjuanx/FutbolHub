@@ -283,6 +283,42 @@ class ZenodoService(BaseService):
             raise Exception("Failed to get deposition")
         return response.json()
 
+    def new_version(self, deposition_id: int) -> dict:
+        """Open a new version of a published deposition and return its draft (#35).
+
+        Zenodo and Fakenodo answer ``newversion`` with the original record, and the draft is the one that
+        ``links.latest_draft`` points to. The draft starts with a copy of the files of the version it
+        comes from, and it must not be published yet.
+        """
+        response = requests.post(
+            f"{self.ZENODO_API_URL}/{deposition_id}/actions/newversion", params=self.params, headers=self.headers
+        )
+        if response.status_code != 201:
+            raise Exception("Failed to create a new version of the deposition")
+        link = (response.json().get("links") or {}).get("latest_draft") or ""
+        try:
+            draft_id = int(link.rstrip("/").rsplit("/", 1)[-1])
+        except ValueError:
+            raise Exception("The new version has no draft") from None
+        draft = self.get_deposition(draft_id)
+        if draft.get("submitted"):
+            raise Exception("The new version has no draft")
+        return draft
+
+    def delete_deposition_file(self, deposition_id: int, file_id) -> None:
+        """Remove a file from a draft deposition (#35: a file removed or replaced in the new version)."""
+        response = requests.delete(
+            f"{self.ZENODO_API_URL}/{deposition_id}/files/{file_id}", params=self.params, headers=self.headers
+        )
+        if response.status_code != 204:
+            raise Exception("Failed to delete a file of the deposition")
+
+    def delete_deposition(self, deposition_id: int) -> None:
+        """Discard a draft deposition that will not be published (#35), so the concept accepts a new one."""
+        response = requests.delete(f"{self.ZENODO_API_URL}/{deposition_id}", params=self.params, headers=self.headers)
+        if response.status_code not in (201, 204):
+            raise Exception("Failed to delete the deposition")
+
     def get_doi(self, deposition_id: int) -> str:
         """
         Get the DOI of a deposition from Zenodo.
