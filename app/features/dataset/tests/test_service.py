@@ -480,6 +480,9 @@ class _FakeZenodo:
     def get_deposition(self, deposition_id):
         return {"id": deposition_id, "doi": "10.5281/zenodo.101", "conceptdoi": "10.5281/zenodo.100"}
 
+    def delete_deposition(self, deposition_id):
+        pass
+
 
 def test_upload_dataset_stores_the_concept_returned_by_zenodo(test_app, clean_database, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
@@ -1673,3 +1676,120 @@ def test_import_github_report_blames_an_unsafe_path_without_the_root_directory(
         assert report["../../evil.csv"]["status"] == "rejected"
         assert "zip slip" in report["../../evil.csv"]["reason"]
         assert report["datos/ida.csv"]["status"] == "not_imported"
+
+
+# --------------------------------------------------------------------------
+# Partial upload (#61): no orphan draft and no exception text in the message
+# --------------------------------------------------------------------------
+
+
+def test_upload_dataset_deletes_the_draft_when_the_concept_cannot_be_stored(
+    test_app, clean_database, monkeypatch, tmp_path
+):
+    deleted = []
+
+    class InvalidConcept(_FakeZenodo):
+        def create_new_deposition(self, dataset):
+            return {"id": 101, "conceptrecid": "abc"}
+
+        def delete_deposition(self, deposition_id):
+            deleted.append(deposition_id)
+
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner)
+
+        result = _upload_with(InvalidConcept, dataset, owner, monkeypatch)
+
+        assert (result["status"], result["code"]) == ("partial", 200)
+        assert result["message"] == dataset_services.PARTIAL_CONCEPT_MESSAGE
+        assert deleted == [101]
+
+
+def test_upload_dataset_stays_partial_when_the_draft_cannot_be_deleted(
+    test_app, clean_database, monkeypatch, tmp_path, caplog
+):
+    sentinel = "sentinel-token-61-do-not-log"
+
+    class UndeletableDraft(_FakeZenodo):
+        def create_new_deposition(self, dataset):
+            return {"id": 101, "conceptrecid": "abc"}
+
+        def delete_deposition(self, deposition_id):
+            raise Exception(f"url?access_token={sentinel}")
+
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner)
+
+        result = _upload_with(UndeletableDraft, dataset, owner, monkeypatch)
+
+        assert (result["status"], result["code"]) == ("partial", 200)
+        assert DSMetaDataRepository().get_by_id(dataset.ds_meta_data_id).deposition_id is None
+    assert "could not be deleted" in caplog.text
+    assert sentinel not in caplog.text
+
+
+def test_upload_dataset_does_not_show_nor_log_the_error_text_when_publishing_fails(
+    test_app, clean_database, monkeypatch, tmp_path, caplog
+):
+    """The text of the error can carry the URL with the token (#38); the deposition is kept, not deleted."""
+    sentinel = "sentinel-token-61-do-not-log"
+    deleted = []
+
+    class FailingPublish(_FakeZenodo):
+        def publish_deposition(self, deposition_id):
+            raise Exception(f"url?access_token={sentinel}")
+
+        def delete_deposition(self, deposition_id):
+            deleted.append(deposition_id)
+
+    monkeypatch.chdir(tmp_path)
+    with test_app.app_context():
+        owner = _make_user("owner@example.com")
+        dataset = _make_dataset(owner)
+
+        result = _upload_with(FailingPublish, dataset, owner, monkeypatch)
+
+        assert (result["status"], result["code"]) == ("partial", 200)
+        assert result["message"] == dataset_services.PARTIAL_PUBLISH_MESSAGE
+        assert deleted == []
+        meta = DSMetaDataRepository().get_by_id(dataset.ds_meta_data_id)
+        assert (meta.deposition_id, meta.dataset_doi) == (101, None)
+    assert sentinel not in caplog.text
+
+
+def test_a_football_dataset_deletes_the_draft_when_the_concept_cannot_be_stored(
+    test_app, clean_database, monkeypatch, tmp_path
+):
+    with test_app.app_context():
+        with (
+            patch(f"{ZENODO}.create_new_deposition", return_value={"id": 7, "conceptrecid": "seis"}),
+            patch(f"{ZENODO}.delete_deposition") as delete,
+            patch(f"{ZENODO}.upload_dataset_file") as upload,
+        ):
+            result = _upload_two_files(tmp_path, monkeypatch)
+
+        assert (result["status"], result["code"]) == ("partial", 200)
+        assert result["message"] == dataset_services.PARTIAL_CONCEPT_MESSAGE
+        delete.assert_called_once_with(7)
+        upload.assert_not_called()
+        meta = FootballDataSet.query.one().ds_meta_data
+        assert (meta.deposition_id, meta.concept_rec_id) == (None, None)
+
+
+def test_a_football_dataset_keeps_its_deposition_when_publishing_fails(test_app, clean_database, monkeypatch, tmp_path):
+    with test_app.app_context():
+        with (
+            patch(f"{ZENODO}.create_new_deposition", return_value={"id": 7, "conceptrecid": "6"}),
+            patch(f"{ZENODO}.upload_dataset_file"),
+            patch(f"{ZENODO}.publish_deposition", side_effect=ConnectionError("down")),
+            patch(f"{ZENODO}.delete_deposition") as delete,
+        ):
+            result = _upload_two_files(tmp_path, monkeypatch)
+
+        assert result["message"] == dataset_services.PARTIAL_PUBLISH_MESSAGE
+        delete.assert_not_called()
+        assert FootballDataSet.query.one().ds_meta_data.deposition_id == 7
