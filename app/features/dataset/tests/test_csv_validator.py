@@ -516,3 +516,118 @@ def test_un_campo_mayor_que_el_limite_del_modulo_csv_es_un_error_y_no_una_excepc
     assert not resultado.is_valid
     assert resultado.detailed_errors[0].row == 1
     assert "no se puede leer como CSV" in resultado.detailed_errors[0].message
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 10. RAMAS DE ERROR POCO HABITUALES (#57)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+CABECERA = ",".join(EXPECTED_COLUMNS)
+
+
+class TestRamasPocoHabituales:
+    """Caminos de error que las particiones anteriores no recorrían: lectura, estructura y temporada."""
+
+    @pytest.mark.parametrize(
+        "goles_local, goles_visitante, ganador",
+        [(2, 1, "Sevilla FC"), (0, 3, "Real Betis"), (1, 1, None)],
+    )
+    def test_el_ganador_de_un_partido_es_el_que_marca_mas_o_nadie_si_empatan(
+        self, goles_local, goles_visitante, ganador
+    ):
+        contenido = f"{CABECERA}\n1,2024-08-15,Sevilla FC,Real Betis,{goles_local},{goles_visitante}\n"
+        partido = validate_results_csv(contenido).matches[0]
+
+        assert partido.winner == ganador
+        assert partido.is_draw is (ganador is None)
+
+    def test_el_resultado_se_evalua_como_verdadero_solo_si_es_valido(self):
+        assert bool(validate_results_csv(f"{CABECERA}\n1,2024-08-15,A,B,1,0\n")) is True
+        assert bool(validate_results_csv(f"{CABECERA}\n1,2024-08-15,A,B,-1,0\n")) is False
+
+    def test_un_fin_de_temporada_con_formato_incorrecto_se_rechaza(self):
+        with pytest.raises(ValueError, match="season_end"):
+            parse_season_range(season_start="2024-08-01", season_end="30/06/2025")
+
+    def test_un_fin_de_temporada_mal_escrito_es_un_error_de_la_fila_1_y_no_una_excepcion(self):
+        resultado = ResultsCSVValidator(season_end="30/06/2025").validate(f"{CABECERA}\n1,2024-08-15,A,B,1,0\n")
+
+        assert not resultado.is_valid
+        assert resultado.detailed_errors[0].row == 1
+
+    def test_las_fechas_de_inicio_y_fin_se_aceptan_como_date(self):
+        assert parse_season_range(season_start=date(2024, 8, 1), season_end=date(2025, 5, 31)) == (
+            date(2024, 8, 1),
+            date(2025, 5, 31),
+        )
+
+    @pytest.mark.parametrize(
+        "fecha, valida",
+        [("2025-05-31", True), ("2025-06-01", False)],  # último día declarado y el siguiente
+    )
+    def test_un_fin_de_temporada_como_date_limita_las_fechas(self, fecha, valida):
+        resultado = validate_results_csv(f"{CABECERA}\n38,{fecha},A,B,1,0\n", season_end=date(2025, 5, 31))
+
+        assert resultado.is_valid is valida
+
+    def test_una_cabecera_que_el_modulo_csv_no_puede_leer_es_un_error_de_la_fila_1(self):
+        resultado = validate_results_csv("x" * (200 * 1024) + "\n1,2024-08-15,A,B,1,0\n")
+
+        assert not resultado.is_valid
+        assert resultado.detailed_errors[0].row == 1
+        assert "Error al procesar el formato CSV" in resultado.detailed_errors[0].message
+
+    def test_una_fila_vacia_entre_partidos_se_ignora_y_no_cuenta(self):
+        resultado = validate_results_csv(f"{CABECERA}\n1,2024-08-15,A,B,1,0\n\n2,2024-08-22,B,A,0,0\n")
+
+        assert resultado.is_valid
+        assert resultado.total_rows == 2
+
+    @pytest.mark.parametrize(
+        "fila, encontradas",
+        [("1,2024-08-15,A,B,1", 5), ("1,2024-08-15,A,B,1,0,extra", 7)],  # una columna de menos y una de más
+    )
+    def test_una_fila_con_otro_numero_de_columnas_da_su_fila_y_cuantas_hay(self, fila, encontradas):
+        resultado = validate_results_csv(f"{CABECERA}\n{fila}\n")
+
+        assert not resultado.is_valid
+        assert resultado.detailed_errors[0].row == 2
+        assert f"se encontraron {encontradas}" in resultado.detailed_errors[0].message
+
+    @pytest.mark.parametrize("goles", ["dos", "1.5", "+1", "1_0"])
+    def test_los_goles_visitantes_que_no_son_un_entero_se_rechazan(self, goles):
+        resultado = validate_results_csv(f"{CABECERA}\n1,2024-08-15,A,B,1,{goles}\n")
+
+        assert not resultado.is_valid
+        assert resultado.detailed_errors[0].column == "goles_visitante"
+
+    def test_un_fichero_que_no_es_utf8_se_rechaza(self, tmp_path):
+        fichero = tmp_path / "latin1.csv"
+        fichero.write_bytes(f"{CABECERA}\n1,2024-08-15,Atlético,Cádiz,1,0\n".encode("latin-1"))
+
+        resultado = validate_results_csv(fichero)
+
+        assert not resultado.is_valid
+        assert "UTF-8" in resultado.errors[0]
+
+    def test_un_stream_binario_que_no_es_utf8_se_rechaza(self):
+        resultado = validate_results_csv(io.BytesIO("Cádiz".encode("latin-1")))
+
+        assert not resultado.is_valid
+        assert "UTF-8" in resultado.errors[0]
+
+    def test_un_tipo_de_fuente_que_no_se_puede_leer_se_rechaza(self):
+        resultado = ResultsCSVValidator().validate(12345)
+
+        assert not resultado.is_valid
+        assert "no soportado" in resultado.errors[0]
+
+    def test_un_error_al_leer_la_fuente_es_un_error_de_validacion_y_no_una_excepcion(self):
+        class FuenteRota:
+            def read(self):
+                raise OSError("disco desconectado")
+
+        resultado = ResultsCSVValidator().validate(FuenteRota())
+
+        assert not resultado.is_valid
+        assert "Error al leer el archivo" in resultado.errors[0]
