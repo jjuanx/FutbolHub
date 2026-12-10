@@ -204,7 +204,7 @@ def subdomain_index(doi):
 
     # Save the cookie to the user's browser
     user_cookie = ds_view_record_service.create_cookie(dataset=dataset)
-    resp = make_response(render_template("dataset/view_dataset.html", dataset=dataset))
+    resp = make_response(_render_dataset(dataset))
     resp.set_cookie("view_cookie", user_cookie, max_age=60 * 60 * 24 * 365 * 2)
 
     return resp
@@ -220,4 +220,10 @@ def get_unsynchronized_dataset(dataset_id):
     if not dataset:
         abort(404)
 
-    return render_template("dataset/view_dataset.html", dataset=dataset)
+    return _render_dataset(dataset)
+
+
+def _render_dataset(dataset):
+    """The dataset page (#20): the common blocks, and the football block for a football dataset."""
+    football = dataset_service.football_view(dataset) if dataset.dataset_type == "football" else None
+    return render_template("dataset/view_dataset.html", dataset=dataset, football=football)

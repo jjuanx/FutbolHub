@@ -1,12 +1,17 @@
 # Despliegue continuo en Render (#9)
 
+La ampliación de #56 incorpora Selenium al control. Requiere que #53/#54
+lleguen a trunk y main y que Juan configure las protecciones descritas en
+[Protección de ramas](proteger-ramas.md). Preparar este código no activa por
+sí solo esas reglas del servidor.
+
 ## Funcionamiento
 
 `CD_render.yml` escucha la finalización de `Commits Syntax Checker`,
-`Python Lint` y `Pytest`, exclusivamente para pushes del propio repositorio
+`Python Lint`, `Pytest` y `Selenium` (#53), exclusivamente para pushes del propio repositorio
 a `main`. Un evento `workflow_run` de varios workflows significa «cualquiera
-ha terminado», por lo que el script vuelve a consultar los **tres resultados
-para el mismo SHA**. Los tres deben haber terminado en `success`. Se toma
+ha terminado», por lo que el script vuelve a consultar los **cuatro resultados
+para el mismo SHA**. Los cuatro deben haber terminado en `success`. Se toma
 la ejecución más reciente de cada workflow, incluidas las reejecuciones.
 Un resultado rojo, cancelado o pendiente no llama a Render ni abre una
 incidencia de despliegue. Los pushes a `trunk` y a ramas de tareas no despliegan.
@@ -69,7 +74,7 @@ y muestra una advertencia; revisar sus permisos y las etiquetas.
 
 Consultar **Events/Logs** de Render para distinguir errores de build,
 migraciones y arranque. Corregir el problema y reejecutar el workflow CD
-fallido desde Actions. Volverá a exigir los tres CI verdes y que `main` no
+fallido desde Actions. Volverá a exigir los cuatro CI verdes y que `main` no
 haya avanzado. No reejecutar directamente el hook fuera de este control.
 
 Si una ejecución se cancela o el runner se interrumpe tras registrar el
@@ -103,7 +108,7 @@ Para activar y completar la aceptación:
 2. Incluir esta integración en una entrega autorizada a `main`. GitHub exige
    que `CD_render.yml` exista en la rama por defecto (`main`) para disparar
    `workflow_run`. Tenerlo solo en `trunk` no activa el CD.
-3. Comprobar la ejecución real: tres CI verdes del mismo SHA, un único
+3. Comprobar la ejecución real: cuatro CI verdes del mismo SHA, un único
    Deployment exitoso, evento Live en Render y `/health` devolviendo ese SHA.
 4. Registrar en #9 enlaces a Actions, SHA y resultado HTTP sin el hook.
    Completar también la evidencia de CI rojo sin llamada a Render; los tests
