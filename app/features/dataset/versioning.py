@@ -12,7 +12,10 @@ Order of the steps, so that a failure leaves nothing half done:
    replacing the ones with the same name) and validate it as a whole, as an upload does (#18).
 3. Publish it in Zenodo/Fakenodo: ``newversion``, then remove and upload the files that differ, then
    publish. If anything fails, the draft is discarded and nothing is stored in the hub.
-4. Store the new dataset and write its files into ``dataset_<id>/v<N>/``.
+4. Store the new dataset and write its files into ``dataset_<id>/v<N>/``, in one step: the rows are only
+   committed once every file is in its folder. If a file cannot be written, the rows are rolled back and
+   the partial folder removed, so the hub never has a version without its files and the previous one
+   stays the latest. The deposition is already published by then: the error names its DOI.
 """
 
 import hashlib
@@ -122,12 +125,7 @@ def publish_new_version(dataset, uploads: list[tuple[str, bytes]], remove, user,
             with open(os.path.join(staging, name), "wb") as target:
                 target.write(data)
         deposition_id, doi = _publish_deposition(zenodo, dataset.ds_meta_data.deposition_id, files, staging)
-        new_dataset = _store_version(dataset, files, validation, deposition_id, doi)
-        folder = storage.version_folder(new_dataset)
-        os.makedirs(folder, exist_ok=True)
-        for name in files:
-            shutil.move(os.path.join(staging, name), os.path.join(folder, name))
-        return new_dataset
+        return _store_version(dataset, files, validation, deposition_id, doi, staging)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 
@@ -171,9 +169,16 @@ def _publish_deposition(zenodo, deposition_id: int, files: dict[str, bytes], sta
     return draft_id, doi
 
 
-def _store_version(dataset, files: dict[str, bytes], validation, deposition_id: int, doi: str) -> FootballDataSet:
-    """The new dataset: the metadata of ``dataset``, the next major version, the new deposition and files."""
+def _store_version(
+    dataset, files: dict[str, bytes], validation, deposition_id: int, doi: str, staging: str
+) -> FootballDataSet:
+    """The new dataset: the metadata of ``dataset``, the next major version, the new deposition and files.
+
+    The rows are flushed (for the id of the folder), the files moved from ``staging`` into the folder of
+    the version, and only then committed. Any failure rolls back the rows and removes the folder.
+    """
     meta = dataset.ds_meta_data
+    folder, created, moved = None, False, []
     try:
         new_meta = DSMetaData(
             title=meta.title,
@@ -207,12 +212,30 @@ def _store_version(dataset, files: dict[str, bytes], validation, deposition_id: 
             ],
         )
         db.session.add(new_dataset)
+        db.session.flush()
+        folder = storage.version_folder(new_dataset)
+        created = not os.path.exists(folder)
+        os.makedirs(folder, exist_ok=True)
+        for name in files:
+            shutil.move(os.path.join(staging, name), os.path.join(folder, name))
+            moved.append(os.path.join(folder, name))
         db.session.commit()
     except Exception as exc:
         db.session.rollback()
+        # Undo the files: the whole folder if this step made it, otherwise only the files moved into it.
+        if created:
+            shutil.rmtree(folder, ignore_errors=True)
+        else:
+            for path in moved:
+                if os.path.exists(path):
+                    os.remove(path)
         # The deposition is already published: say which one, so it can be linked by hand.
         logger.error(
             "Version %s of deposition %s was published but not stored (%s)", doi, deposition_id, type(exc).__name__
         )
-        raise NewVersionError("The new version was published in Zenodo but could not be stored in the hub", 500)
+        raise NewVersionError(
+            f"The new version was published in Zenodo with DOI {doi}, but it could not be stored in the hub. "
+            "The previous version is unchanged here. Contact an administrator to link that DOI.",
+            500,
+        ) from None
     return new_dataset

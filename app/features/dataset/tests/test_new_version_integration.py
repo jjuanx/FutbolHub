@@ -199,3 +199,37 @@ def test_anonymous_visitors_are_sent_to_the_login_form(test_client):
     response = test_client.get("/dataset/1/new-version")
     assert response.status_code == 302
     assert "/login" in response.headers["Location"]
+
+
+@pytest.mark.parametrize("failing_move", [1, 2], ids=["first-file", "after-moving-one"])
+def test_a_file_that_cannot_be_written_leaves_no_version_in_the_hub(
+    test_client, local_fakenodo, monkeypatch, failing_move
+):
+    from app.features.dataset import versioning
+
+    _sign_up(test_client)
+    first_id = _published_season(test_client)
+    real_move, calls = versioning.shutil.move, []
+
+    def move(source, target):
+        calls.append(target)
+        if len(calls) == failing_move:
+            raise OSError(28, "No space left on device")
+        return real_move(source, target)
+
+    monkeypatch.setattr(versioning.shutil, "move", move)
+    response = _new_version(test_client, first_id, files=[("vuelta.csv", ROUND_2)])
+    monkeypatch.undo()
+
+    # A controlled error that says the deposition was published, and nothing committed in the hub.
+    assert response.status_code == 500
+    body = response.get_data(as_text=True)
+    assert "could not be stored in the hub" in body and "10.5072/fakenodo." in body
+    assert [d.id for d in FootballDataSet.query.all()] == [first_id]
+    first = FootballDataSet.query.get(first_id)
+    assert first.is_latest_version() and first.ds_meta_data.version_label() == "v1.0"
+    # The folder of the failed version is gone; the previous one keeps its files.
+    user_folder = local_fakenodo / "uploads" / f"user_{first.user_id}"
+    assert sorted(os.listdir(user_folder)) == [f"dataset_{first_id}"]
+    assert sorted(os.listdir(_folder(local_fakenodo, first))) == ["ida.csv"]
+    assert test_client.get(f"/dataset/{first_id}/new-version").status_code == 200
