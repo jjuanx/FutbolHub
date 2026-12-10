@@ -52,6 +52,30 @@ from app.features.resultsfile.models import ResultsFile
 
 logger = logging.getLogger(__name__)
 
+# Messages of a "partial" upload (#61): the dataset is saved in the hub but not published in Zenodo/Fakenodo.
+# They never carry the text of the exception, which can include the URL with the access token (#38).
+PARTIAL_CONCEPT_MESSAGE = (
+    "The dataset was saved, but its Zenodo concept is invalid or already in use, so it was not published"
+)
+PARTIAL_PUBLISH_MESSAGE = "The dataset was saved, but it could not be published in Zenodo"
+
+
+def _discard_draft(zenodo, deposition_id, dataset_id) -> None:
+    """Delete a deposition that will not be published, so no orphan draft stays in Zenodo/Fakenodo (#61).
+
+    Best effort: the upload already failed, so a failure here is only logged (by type, see #38).
+    """
+    try:
+        zenodo.delete_deposition(deposition_id)
+    except Exception as exc:
+        logger.error(
+            "The draft deposition %s of dataset %s could not be deleted (%s)",
+            deposition_id,
+            dataset_id,
+            type(exc).__name__,
+        )
+
+
 # What an owner can edit (#37). The football fields only apply to football datasets.
 EDITABLE_METADATA_FIELDS = ("title", "description", "publication_type", "publication_doi", "tags")
 EDITABLE_FOOTBALL_FIELDS = ("competition", "country", "data_source")
@@ -771,8 +795,8 @@ class DataSetService(BaseService):
         except (ValueError, IntegrityError) as exc:
             self.dsmetadata_repository.session.rollback()
             logger.error("The concept of dataset %s could not be stored (%s)", dataset.id, type(exc).__name__)
-            message = "The dataset was saved, but its Zenodo concept is invalid or already in use"
-            return {"status": "partial", "code": 200, "message": message, "dataset_id": dataset.id}
+            _discard_draft(zenodo, deposition_id, dataset.id)
+            return {"status": "partial", "code": 200, "message": PARTIAL_CONCEPT_MESSAGE, "dataset_id": dataset.id}
 
         try:
             for name in filenames:
@@ -786,8 +810,7 @@ class DataSetService(BaseService):
             )
         except Exception as exc:
             logger.error("Dataset %s could not be published (%s)", dataset.id, type(exc).__name__)
-            message = "The dataset was saved, but it could not be published in Zenodo"
-            return {"status": "partial", "code": 200, "message": message, "dataset_id": dataset.id}
+            return {"status": "partial", "code": 200, "message": PARTIAL_PUBLISH_MESSAGE, "dataset_id": dataset.id}
         return ok
 
     def delete_temp_file(self, filename: str, current_user) -> dict:
@@ -826,7 +849,8 @@ class DataSetService(BaseService):
         try:
             zenodo_data = zenodo.create_new_deposition(dataset) or {}
         except Exception as exc:
-            logger.exception("Exception while creating deposition in Zenodo: %s", exc)
+            # Only the type: the text (and the traceback) can carry the URL with the token (#61).
+            logger.error("The deposition of dataset %s could not be created (%s)", dataset.id, type(exc).__name__)
 
         if zenodo_data.get("conceptrecid"):
             deposition_id = zenodo_data.get("id")
@@ -841,9 +865,9 @@ class DataSetService(BaseService):
                 # Not a number, or already stored (Fakenodo restarts its ids when its store is cleared).
                 # Keep the dataset local and do not publish a deposition that cannot be tracked.
                 self.dsmetadata_repository.session.rollback()
-                logger.exception("Exception while storing the Zenodo concept: %s", exc)
-                msg = "the dataset was saved, but its Zenodo concept is invalid or already in use"
-                return {"status": "partial", "code": 200, "message": msg}
+                logger.error("The concept of dataset %s could not be stored (%s)", dataset.id, type(exc).__name__)
+                _discard_draft(zenodo, deposition_id, dataset.id)
+                return {"status": "partial", "code": 200, "message": PARTIAL_CONCEPT_MESSAGE}
             try:
                 for feature_model in dataset.feature_models:
                     zenodo.upload_file(dataset, deposition_id, feature_model)
@@ -855,9 +879,10 @@ class DataSetService(BaseService):
                     dataset_concept_doi=deposition.get("conceptdoi"),
                 )
             except Exception as exc:
-                msg = f"could not upload feature models to Zenodo and update DOI: {exc}"
-                # The local dataset already exists; surface a 200 with a warning.
-                return {"status": "partial", "code": 200, "message": msg}
+                # The local dataset already exists and keeps its deposition, so it can be published later.
+                # Only the type of the error is logged: its text can carry the URL with the token (#38).
+                logger.error("Dataset %s could not be published (%s)", dataset.id, type(exc).__name__)
+                return {"status": "partial", "code": 200, "message": PARTIAL_PUBLISH_MESSAGE}
 
         # ── Clean up the user's temp folder ─────────────────────────────
         temp_path = current_user.temp_folder()
@@ -867,9 +892,12 @@ class DataSetService(BaseService):
         return {"status": "ok", "code": 200, "message": "Everything works!"}
 
     def build_download_archive(self, dataset: DataSet) -> tuple[str, str]:
-        """Zip the dataset's uploaded files and return ``(zip_path, filename)``.
+        """Zip the dataset's uploaded files and return ``(tmp_dir, filename)``.
 
-        ``zip_path`` lives under a fresh tempdir; the caller is responsible for
+        A football dataset (#22) is zipped with its original CSV files only; any other file in its
+        folder is left out. A UVL dataset keeps every uploaded file.
+
+        ``tmp_dir`` is a fresh tempdir holding the zip; the caller is responsible for
         sending it (usually via ``send_from_directory``) — Linux keeps the
         inode alive until the response stream drains, so the tempdir can be
         left to OS cleanup.
@@ -882,9 +910,12 @@ class DataSetService(BaseService):
         zip_name = f"dataset_{dataset.id}.zip"
         zip_path = os.path.join(tmp_dir, zip_name)
 
+        only_csv = isinstance(dataset, FootballDataSet)
         with ZipFile(zip_path, "w") as zipf:
             for subdir, _dirs, files in os.walk(source_dir):
                 for filename in files:
+                    if only_csv and not filename.lower().endswith(".csv"):
+                        continue
                     full_path = os.path.join(subdir, filename)
                     relative_path = os.path.relpath(full_path, source_dir)
                     zipf.write(full_path, arcname=os.path.join(zip_name[:-4], relative_path))
@@ -933,6 +964,9 @@ class DSMetaDataService(BaseService):
 
     def filter_by_doi(self, doi: str) -> Optional[DSMetaData]:
         return self.repository.filter_by_doi(doi)
+
+    def latest_by_concept_doi(self, concept_doi: str) -> Optional[DSMetaData]:
+        return self.repository.latest_by_concept_doi(concept_doi)
 
 
 class DSViewRecordService(BaseService):

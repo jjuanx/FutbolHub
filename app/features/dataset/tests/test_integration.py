@@ -295,6 +295,46 @@ def test_api_returns_a_single_dataset_or_404(test_client):
     assert missing.get_json()["message"] == "DataSet not found"
 
 
+def test_api_serves_football_datasets_too(test_client, monkeypatch, tmp_path):
+    dataset_id = _make_football_dataset(test_client, monkeypatch, tmp_path, _LEAGUE_CSV)
+    with test_client.application.app_context():
+        DSDownloadRecordRepository().create(
+            user_id=None,
+            dataset_id=dataset_id,
+            download_date=datetime(2026, 10, 5, tzinfo=timezone.utc),
+            download_cookie="cookie-a",
+        )
+
+    found = test_client.get(f"/api/v1/datasets/{dataset_id}")
+    assert found.status_code == 200
+    assert found.get_json()["name"] == "Liga de prueba 2024-25"
+    assert [file["file_name"] for file in found.get_json()["files"]] == ["liga.csv"]
+
+    listed = test_client.get("/api/v1/datasets/").get_json()["items"]
+    assert [item["dataset_id"] for item in listed] == [dataset_id]
+
+    stats = test_client.get(f"/api/v1/datasets/{dataset_id}/stats")
+    assert stats.status_code == 200
+    assert stats.get_json() == {
+        "downloads": {"total": 1, "by_month": {"2026-10": 1}},
+        "views": {"total": 0, "by_month": {}},
+    }
+
+
+@pytest.mark.parametrize("method", ["post", "put", "delete"])
+def test_api_does_not_let_anyone_write_datasets(test_client, method):
+    with test_client.application.app_context():
+        owner = UserRepository().create(email="api-owner@example.com", password="pass")
+        dataset_id = _make_dataset(owner.id, title="Untouchable", doi="10.1234/untouchable").id
+    url = "/api/v1/datasets/" if method == "post" else f"/api/v1/datasets/{dataset_id}"
+
+    response = getattr(test_client, method)(url, json={"user_id": 999})
+
+    assert response.status_code == 405
+    with test_client.application.app_context():
+        assert DataSetRepository().get_by_id(dataset_id).user_id != 999
+
+
 # --------------------------------------------------------------------------
 # Edit metadata (#37)
 # --------------------------------------------------------------------------
@@ -1017,3 +1057,53 @@ def test_the_unsynchronized_page_of_a_football_dataset_shows_the_standings(test_
 
     assert response.status_code == 200
     assert 'id="standings"' in response.get_data(as_text=True)
+
+
+# --------------------------------------------------------------------------
+# Partial upload (#61): the list page tells the user why the dataset is not published
+# --------------------------------------------------------------------------
+
+PARTIAL = {
+    "status": "partial",
+    "code": 200,
+    "message": "The dataset was saved, but it could not be published in Zenodo",
+}
+
+
+def test_a_partial_football_upload_is_announced_on_the_list_page(test_client, monkeypatch):
+    _signup(test_client)
+    monkeypatch.setattr(
+        "app.features.dataset.routes.dataset_service.upload_football_dataset", lambda form, current_user: PARTIAL
+    )
+
+    response = test_client.post("/dataset/upload", data=_football_form())
+    page = test_client.get("/dataset/list").get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert "alert-warning" in page
+    assert "could not be published in Zenodo. It is listed under your unsynchronized datasets." in page
+
+
+def test_a_partial_uvl_upload_is_announced_on_the_list_page(test_client, monkeypatch):
+    _signup(test_client)
+    monkeypatch.setattr("app.features.dataset.routes.DataSetForm.validate_on_submit", lambda self: True)
+    monkeypatch.setattr(
+        "app.features.dataset.routes.dataset_service.upload_dataset", lambda form, current_user: PARTIAL
+    )
+
+    test_client.post("/dataset/upload", data={"dataset_type": "uvl"})
+    page = test_client.get("/dataset/list").get_data(as_text=True)
+
+    assert "could not be published in Zenodo. It is listed under your unsynchronized datasets." in page
+
+
+def test_a_complete_upload_shows_no_warning(test_client, monkeypatch):
+    _signup(test_client)
+    ok = {"status": "ok", "code": 200, "message": "Everything works!"}
+    monkeypatch.setattr(
+        "app.features.dataset.routes.dataset_service.upload_football_dataset", lambda form, current_user: ok
+    )
+
+    test_client.post("/dataset/upload", data=_football_form())
+
+    assert "alert-warning" not in test_client.get("/dataset/list").get_data(as_text=True)

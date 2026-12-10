@@ -51,6 +51,14 @@ class DSMetaDataRepository(BaseRepository):
     def filter_by_doi(self, doi: str) -> Optional[DSMetaData]:
         return self.model.query.filter_by(dataset_doi=doi).first()
 
+    def latest_by_concept_doi(self, concept_doi: str) -> Optional[DSMetaData]:
+        """The latest published version of the concept with this DOI (#36), or ``None``."""
+        return (
+            self.model.query.filter(DSMetaData.dataset_concept_doi == concept_doi, DSMetaData.dataset_doi.isnot(None))
+            .order_by(DSMetaData.version_major.desc())
+            .first()
+        )
+
 
 class DSViewRecordRepository(BaseRepository):
     def __init__(self):
@@ -150,6 +158,9 @@ class BaseDatasetRepository(BaseRepository):
 
     def __init__(self):
         super().__init__(BaseDataset)
+
+    def get_all(self) -> list[BaseDataset]:
+        return self.model.query.order_by(self.model.id).all()
 
     def get_versions(self, concept_rec_id: int) -> list[BaseDataset]:
         """Every version that shares the concept, oldest first (#33, #36)."""
