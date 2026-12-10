@@ -11,12 +11,10 @@
 # reads on every call. PyMySQL (the app and pytest) does not read it and is
 # not affected.
 #
-# Turning TLS off does not weaken anything. In Docker the server is a
-# sibling container on a private network. On Render the app already talks
-# to filess.io without TLS: the SQLAlchemy URI passes no ssl options to
-# PyMySQL, so these scripts send nothing the app does not send already.
-# Encrypting the connection to filess.io means changing both at once (the
-# URI and this file), and only if filess.io offers TLS on 10.7.4.
+# This is the historical local default, not a production security guarantee.
+# Since #52 the mariadb wrapper overrides it with verified TLS when
+# MARIADB_TLS_MODE=verify_identity. app/database_tls.py applies the same
+# mode to PyMySQL, requiring a trusted CA and the correct server hostname.
 
 [client]
 skip-ssl
