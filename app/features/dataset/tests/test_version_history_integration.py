@@ -49,7 +49,7 @@ def test_the_doi_of_an_older_version_still_opens_that_version(test_client, two_v
     assert f"/doi/{new.dataset_doi}/" in html
     # Its own files: the download of that page is the one of the old version.
     assert f'href="/dataset/download/{old.id}"' in html
-    files_panel = html[html.index("Results files") : html.index("Download all")]
+    files_panel = html[html.index("Results files") : html.index('id="download_csv"')]
     assert "ida.csv" in files_panel and "vuelta.csv" not in files_panel
 
 
