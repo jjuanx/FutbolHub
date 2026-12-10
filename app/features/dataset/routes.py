@@ -230,10 +230,15 @@ def subdomain_index(doi):
         # Redirect to the same path with the new DOI
         return redirect(url_for("dataset.subdomain_index", doi=new_doi), code=302)
 
-    # Try to search the dataset by the provided DOI (which should already be the new one)
+    # Try to search the dataset by the provided DOI (which should already be the new one). The DOI of
+    # each version opens that version, also once there are newer ones (#36).
     ds_meta_data = dsmetadata_service.filter_by_doi(doi)
 
     if not ds_meta_data:
+        # The concept DOI stands for every version: it opens the latest one, as in Zenodo (#36).
+        latest = dsmetadata_service.latest_by_concept_doi(doi)
+        if latest:
+            return redirect(url_for("dataset.subdomain_index", doi=latest.dataset_doi), code=302)
         abort(404)
 
     # Get dataset

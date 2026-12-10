@@ -965,6 +965,9 @@ class DSMetaDataService(BaseService):
     def filter_by_doi(self, doi: str) -> Optional[DSMetaData]:
         return self.repository.filter_by_doi(doi)
 
+    def latest_by_concept_doi(self, concept_doi: str) -> Optional[DSMetaData]:
+        return self.repository.latest_by_concept_doi(concept_doi)
+
 
 class DSViewRecordService(BaseService):
     def __init__(self):
