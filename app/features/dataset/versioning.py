@@ -178,7 +178,7 @@ def _store_version(
     the version, and only then committed. Any failure rolls back the rows and removes the folder.
     """
     meta = dataset.ds_meta_data
-    folder, created, moved = None, False, []
+    created, moved = None, []
     try:
         new_meta = DSMetaData(
             title=meta.title,
@@ -214,7 +214,11 @@ def _store_version(
         db.session.add(new_dataset)
         db.session.flush()
         folder = storage.version_folder(new_dataset)
-        created = not os.path.exists(folder)
+        # The topmost folder this step makes (usually ``dataset_<id>``, new like the dataset): the one to undo.
+        created = folder
+        while not os.path.exists(os.path.dirname(created)):
+            created = os.path.dirname(created)
+        created = None if os.path.exists(created) else created
         os.makedirs(folder, exist_ok=True)
         for name in files:
             shutil.move(os.path.join(staging, name), os.path.join(folder, name))
@@ -224,7 +228,7 @@ def _store_version(
         db.session.rollback()
         # Undo the files: the whole folder if this step made it, otherwise only the files moved into it.
         if created:
-            shutil.rmtree(folder, ignore_errors=True)
+            shutil.rmtree(created, ignore_errors=True)
         else:
             for path in moved:
                 if os.path.exists(path):
