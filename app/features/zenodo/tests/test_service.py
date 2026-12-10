@@ -512,3 +512,71 @@ def test_upload_dataset_file_raises_when_zenodo_rejects_it(test_app, tmp_path):
 
             with pytest.raises(Exception, match="ida.csv"):
                 ZenodoService().upload_dataset_file(7, str(csv), "ida.csv")
+
+
+# --------------------------------------------------------------------------
+# new_version / delete_deposition_file / delete_deposition (#35)
+# --------------------------------------------------------------------------
+
+
+def test_new_version_follows_the_latest_draft_link_and_returns_the_draft(test_app):
+    with test_app.app_context():
+        service = ZenodoService()
+        opened = _response(201, {"id": 42, "links": {"latest_draft": "http://host/api/deposit/depositions/43"}})
+        draft = {"id": 43, "submitted": False, "files": [{"id": 1, "filename": "ida.csv"}]}
+
+        with patch("app.features.zenodo.services.requests") as requests_mock:
+            requests_mock.post.return_value = opened
+            requests_mock.get.return_value = _response(200, draft)
+            assert service.new_version(42) == draft
+
+        assert requests_mock.post.call_args[0][0] == f"{service.ZENODO_API_URL}/42/actions/newversion"
+        # The draft is read from the configured API, whatever host the link carries.
+        assert requests_mock.get.call_args[0][0] == f"{service.ZENODO_API_URL}/43"
+
+
+@pytest.mark.parametrize(
+    "opened, draft",
+    [
+        (_response(409, {"message": "not the latest"}), None),
+        (_response(201, {"id": 42, "links": {}}), None),
+        (_response(201, {"id": 42, "links": {"latest_draft": "http://host/depositions/not-a-number"}}), None),
+        (_response(201, {"id": 42, "links": {"latest_draft": "http://host/depositions/42"}}), {"submitted": True}),
+    ],
+    ids=["refused", "no-link", "bad-link", "link-to-a-published-record"],
+)
+def test_new_version_raises_without_a_draft(test_app, opened, draft):
+    with test_app.app_context():
+        with patch("app.features.zenodo.services.requests") as requests_mock:
+            requests_mock.post.return_value = opened
+            requests_mock.get.return_value = _response(200, draft or {})
+            with pytest.raises(Exception):
+                ZenodoService().new_version(42)
+
+
+def test_delete_deposition_file_targets_the_file_of_the_draft(test_app):
+    with test_app.app_context():
+        service = ZenodoService()
+        with patch("app.features.zenodo.services.requests") as requests_mock:
+            requests_mock.delete.return_value = _response(204)
+            service.delete_deposition_file(43, 7)
+        assert requests_mock.delete.call_args[0][0] == f"{service.ZENODO_API_URL}/43/files/7"
+
+        with patch("app.features.zenodo.services.requests") as requests_mock:
+            requests_mock.delete.return_value = _response(404)
+            with pytest.raises(Exception, match="delete a file"):
+                service.delete_deposition_file(43, 7)
+
+
+@pytest.mark.parametrize("status, fails", [(204, False), (201, False), (409, True)])
+def test_delete_deposition_accepts_201_and_204(test_app, status, fails):
+    with test_app.app_context():
+        service = ZenodoService()
+        with patch("app.features.zenodo.services.requests") as requests_mock:
+            requests_mock.delete.return_value = _response(status)
+            if fails:
+                with pytest.raises(Exception, match="delete the deposition"):
+                    service.delete_deposition(43)
+            else:
+                service.delete_deposition(43)
+        assert requests_mock.delete.call_args[0][0] == f"{service.ZENODO_API_URL}/43"

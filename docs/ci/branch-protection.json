@@ -1,0 +1,18 @@
+{
+  "required_status_checks": {
+    "strict": true,
+    "contexts": [],
+    "checks": [
+      { "context": "Conventional Commits", "app_id": 15368 },
+      { "context": "lint", "app_id": 15368 },
+      { "context": "pytest", "app_id": 15368 },
+      { "context": "selenium", "app_id": 15368 }
+    ]
+  },
+  "enforce_admins": true,
+  "required_pull_request_reviews": null,
+  "restrictions": null,
+  "required_linear_history": false,
+  "allow_force_pushes": false,
+  "allow_deletions": false
+}

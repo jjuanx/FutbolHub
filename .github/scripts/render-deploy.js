@@ -4,6 +4,7 @@ const REQUIRED_WORKFLOWS = [
   '.github/workflows/CI_commits.yml',
   '.github/workflows/CI_lint.yml',
   '.github/workflows/CI_pytest.yml',
+  '.github/workflows/CI_selenium.yml',
 ];
 const HEALTH_URL = 'https://futbolhub.onrender.com/health';
 const ENVIRONMENT = 'render-production';
@@ -67,7 +68,7 @@ async function runDeployment({ github, context, core, env,
     const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo,
       { owner, repo, branch: 'main', event: 'push', head_sha: sha, per_page: 100 });
     if (!ciIsGreen(runs, sha)) {
-      core.info('Los tres CI del mismo SHA aún no están en verde; no se despliega.');
+      core.info('Los CI obligatorios del mismo SHA aún no están en verde; no se despliega.');
       return 'skipped';
     }
     const branch = await github.rest.repos.getBranch({ owner, repo, branch: 'main' });
@@ -92,7 +93,7 @@ async function runDeployment({ github, context, core, env,
     const deployment = await github.rest.repos.createDeployment({ owner, repo,
       ref: sha, environment: ENVIRONMENT, task: 'deploy', auto_merge: false,
       required_contexts: [], production_environment: true,
-      description: 'Render: tres CI verdes para el mismo SHA de main',
+      description: 'Render: todos los CI del mismo SHA de main en verde',
     });
     deploymentId = deployment.data.id;
     await github.rest.repos.createDeploymentStatus({ owner, repo, deployment_id: deploymentId,

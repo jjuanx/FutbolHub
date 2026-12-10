@@ -1,5 +1,13 @@
 from flask_wtf import FlaskForm
-from wtforms import FieldList, FormField, SelectField, StringField, SubmitField, TextAreaField
+from wtforms import (
+    FieldList,
+    FormField,
+    MultipleFileField,
+    SelectField,
+    StringField,
+    SubmitField,
+    TextAreaField,
+)
 from wtforms.validators import URL, DataRequired, Length, Optional
 
 from app.features.dataset.models import PublicationType
@@ -174,3 +182,14 @@ class FootballDataSetForm(FlaskForm):
 
     def get_authors(self):
         return [author.get_author() for author in self.authors]
+
+
+class NewVersionForm(FlaskForm):
+    """A new version of a football dataset (#35): CSV files to add or replace, and the ones to remove.
+
+    The files to remove arrive as ``remove`` checkboxes, one per current file. The CSRF token of the
+    form protects the whole request.
+    """
+
+    files = MultipleFileField("CSV files to add or replace")
+    submit = SubmitField("Publish new version")

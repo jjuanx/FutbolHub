@@ -8,6 +8,13 @@ fundacional ([docs/](docs/)).
 
 **Índice**
 
+**Protección de ramas (#56):** tras integrar #53/#54, se exigirán los cuatro
+checks en el SHA que se publique en `trunk` y `main`, también al administrador,
+sin force-push ni borrado. La revisión sigue en la issue. El procedimiento
+para probar un merge antes de publicarlo y la configuración que debe aplicar
+Juan están en [Protección de ramas](docs/proteger-ramas.md). La regla real en
+GitHub requiere configuración de administrador; este texto no la activa.
+
 1. [Checklist de revisión de código](#1-checklist-de-revisión-de-código)
 2. [Guía de diseño de pruebas](#2-guía-de-diseño-de-pruebas)
 3. [Tipos de pruebas](#3-tipos-de-pruebas-cuándo-usar-cada-una)
@@ -337,6 +344,30 @@ rosemary coverage --html
 # Cobertura solo de tests unitarios
 rosemary coverage --unit
 ```
+
+`rosemary coverage` necesita la base de datos de pruebas para los tests de
+repositorio, servicio e integración. Para medir exactamente lo mismo que el CI:
+
+```bash
+pytest app/features tests --ignore-glob='*selenium*' --cov=app --cov-report=term
+```
+
+### Cobertura en el CI
+
+El job de **Pytest** (`CI_pytest.yml`) ejecuta `app/features` y `tests/` con
+cobertura en cada push, en cualquier rama:
+
+- El porcentaje total y los ficheros que no están cubiertos del todo, de menos a
+  más cubierto, salen en el **resumen del job** (pestaña *Summary* de la
+  ejecución en *Actions*).
+- El informe completo se publica como artefacto `coverage-xml`
+  (`coverage.xml`).
+- El job **falla si la cobertura total baja del mínimo** `COVERAGE_FLOOR`
+  (93 %: la de `trunk` al fijarlo, 93,79 %, redondeada hacia abajo). Si una
+  rama lo baja, se añaden pruebas en la rama; el mínimo solo se cambia con una
+  issue que lo justifique, y si la cobertura sube se puede subir con él.
+- La cobertura mide el código de `app/` sin sus pruebas (`[tool.coverage.run]`
+  en `pyproject.toml`).
 
 ### Cómo interpretarla en la revisión
 

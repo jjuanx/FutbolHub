@@ -1,0 +1,93 @@
+{# Football block of the dataset page (#20): metadata, standings and matches by round. #}
+<div class="card" id="football-block">
+    <div class="card-body">
+
+        <h3>Season</h3>
+        <div class="row mb-3" id="football-metadata">
+            <div class="col-md-4 col-6 text-secondary">Competition</div>
+            <div class="col-md-8 col-6">{{ dataset.competition }}</div>
+            <div class="col-md-4 col-6 text-secondary">Country</div>
+            <div class="col-md-8 col-6">{{ dataset.country }}</div>
+            <div class="col-md-4 col-6 text-secondary">Season</div>
+            <div class="col-md-8 col-6">{{ dataset.season }}</div>
+            <div class="col-md-4 col-6 text-secondary">Teams</div>
+            <div class="col-md-8 col-6">{{ dataset.number_of_teams }}</div>
+            <div class="col-md-4 col-6 text-secondary">Matches</div>
+            <div class="col-md-8 col-6">{{ football.matches }}</div>
+            <div class="col-md-4 col-6 text-secondary">Source</div>
+            <div class="col-md-8 col-6">
+                {% if dataset.data_source and dataset.data_source.startswith(('https://', 'http://')) %}
+                <a href="{{ dataset.data_source }}" target="_blank" rel="noopener noreferrer">{{ dataset.data_source }}</a>
+                {% else %}
+                {{ dataset.data_source }}
+                {% endif %}
+            </div>
+        </div>
+
+        {% if football.error %}
+        <div class="alert alert-warning" id="football-error">{{ football.error }}</div>
+        {% elif not football.standings %}
+        <p class="text-secondary" id="football-empty">This dataset has no matches yet.</p>
+        {% else %}
+
+        <h3>Standings</h3>
+        <p class="text-secondary small mb-2">3 points per win and 1 per draw; ties broken by goal difference, then goals for.</p>
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle" id="standings">
+                <thead>
+                    <tr>
+                        <th scope="col" class="text-end">#</th>
+                        <th scope="col">Team</th>
+                        <th scope="col" class="text-end" title="Played">P</th>
+                        <th scope="col" class="text-end" title="Won">W</th>
+                        <th scope="col" class="text-end" title="Drawn">D</th>
+                        <th scope="col" class="text-end" title="Lost">L</th>
+                        <th scope="col" class="text-end" title="Goals for">GF</th>
+                        <th scope="col" class="text-end" title="Goals against">GA</th>
+                        <th scope="col" class="text-end" title="Goal difference">GD</th>
+                        <th scope="col" class="text-end" title="Points">Pts</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in football.standings %}
+                    <tr class="standings-row">
+                        <td class="text-end">{{ row.position }}</td>
+                        <td class="team">{{ row.team }}</td>
+                        <td class="text-end">{{ row.played }}</td>
+                        <td class="text-end">{{ row.won }}</td>
+                        <td class="text-end">{{ row.drawn }}</td>
+                        <td class="text-end">{{ row.lost }}</td>
+                        <td class="text-end">{{ row.goals_for }}</td>
+                        <td class="text-end">{{ row.goals_against }}</td>
+                        <td class="text-end">{{ '%+d' % row.goal_difference if row.goal_difference else 0 }}</td>
+                        <td class="text-end"><b>{{ row.points }}</b></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <h3 class="mt-3">Matches by round</h3>
+        <div id="rounds">
+            {% for jornada, matches in football.rounds %}
+            <details class="round mb-2" {% if loop.first %}open{% endif %}>
+                <summary>Round {{ jornada }} <span class="text-secondary">({{ matches | length }} matches)</span></summary>
+                <table class="table table-sm mb-0">
+                    <tbody>
+                        {% for match in matches %}
+                        <tr>
+                            <td class="text-secondary" style="width: 7rem;">{{ match.fecha.strftime('%Y-%m-%d') }}</td>
+                            <td class="text-end">{{ match.local }}</td>
+                            <td class="text-center" style="width: 4.5rem;"><b>{{ match.goles_local }} - {{ match.goles_visitante }}</b></td>
+                            <td>{{ match.visitante }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </details>
+            {% endfor %}
+        </div>
+
+        {% endif %}
+    </div>
+</div>
