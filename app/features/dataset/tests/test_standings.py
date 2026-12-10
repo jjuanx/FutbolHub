@@ -16,12 +16,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.features.dataset.csv_validator import MatchRecord, validate_results_csv
+from app.features.dataset.csv_validator import CSVValidationResult, MatchRecord, validate_results_csv
 from app.features.dataset.models import FootballDataSet
 from app.features.dataset.services import DataSetService
 from app.features.dataset.standings import (
     StandingsService,
     TeamStats,
+    _coerce_match_tuple,
+    _resolve_dataset_csv_paths,
     calculate_standings,
     extract_matches_from_sources,
 )
@@ -408,3 +410,86 @@ def test_extract_matches_soporta_objetos_con_atributos_y_rechaza_tipos_invalidos
 
     with pytest.raises(TypeError):
         calculate_standings(12345)
+
+
+# ---------------------------------------------------------------------------
+# 5. Ramas de resolución de ficheros, coerción y validación (#57)
+# ---------------------------------------------------------------------------
+
+
+def test_coerce_match_tuple_soporta_alias_en_ingles_y_rechaza_diccionarios_incompletos():
+    assert _coerce_match_tuple({"home": "Sevilla FC", "away": "Real Betis", "home_goals": 2, "away_goals": 1}) == (
+        "Sevilla FC",
+        "Real Betis",
+        2,
+        1,
+    )
+
+    with pytest.raises(ValueError, match="local"):
+        _coerce_match_tuple({"local": "", "visitante": "Real Betis", "goles_local": 1, "goles_visitante": 0})
+
+    with pytest.raises(TypeError, match="no soportado"):
+        _coerce_match_tuple(SimpleNamespace(foo="bar"))
+
+
+def test_extract_matches_maneja_none_validation_result_y_dataset_con_matches():
+    assert extract_matches_from_sources(None) == []
+
+    invalid_result = CSVValidationResult(is_valid=False, matches=[], errors=["fila 2: goles negativos"])
+    with pytest.raises(ValueError, match="CSV inválido"):
+        extract_matches_from_sources(invalid_result)
+
+    sample_match = MatchRecord(
+        row=2,
+        jornada=1,
+        fecha=date(2024, 8, 15),
+        local="Sevilla FC",
+        visitante="Real Betis",
+        goles_local=1,
+        goles_visitante=0,
+    )
+    ds_with_list = SimpleNamespace(files=lambda: [], matches=[sample_match])
+    assert extract_matches_from_sources(ds_with_list) == [sample_match]
+
+    ds_with_callable = SimpleNamespace(files=lambda: [], matches=lambda: [sample_match])
+    assert extract_matches_from_sources(ds_with_callable) == [sample_match]
+
+
+def test_resolve_dataset_csv_paths_cubre_atributos_alternativos_rutas_y_fallback(tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    upload_dir = tmp_path / "uploads" / "user_9" / "dataset_99"
+    upload_dir.mkdir(parents=True)
+
+    direct_csv = tmp_path / "directo.csv"
+    direct_csv.write_text("jornada,fecha,local,visitante,goles_local,goles_visitante\n", encoding="utf-8")
+    in_upload_csv = upload_dir / "en_carpeta.csv"
+    in_upload_csv.write_text("jornada,fecha,local,visitante,goles_local,goles_visitante\n", encoding="utf-8")
+    by_attr_csv = tmp_path / "por_atributo.csv"
+    by_attr_csv.write_text("jornada,fecha,local,visitante,goles_local,goles_visitante\n", encoding="utf-8")
+
+    # results_files con rutas str/Path (absoluta y relativa a upload_dir) y objetos con .file_path / .path
+    ds_results_files = SimpleNamespace(
+        id=99,
+        user_id=9,
+        results_files=[
+            SimpleNamespace(files=[str(direct_csv), Path("en_carpeta.csv"), "no_existe.csv"]),
+            SimpleNamespace(file_path=str(by_attr_csv)),
+        ],
+    )
+    assert _resolve_dataset_csv_paths(ds_results_files) == [direct_csv, in_upload_csv, by_attr_csv]
+
+    # result_files con atributo .path
+    ds_result_files = SimpleNamespace(
+        id=99,
+        user_id=9,
+        result_files=[SimpleNamespace(path=str(by_attr_csv))],
+    )
+    assert _resolve_dataset_csv_paths(ds_result_files) == [by_attr_csv]
+
+    # csv_files con ruta inexistente -> fallback a glob("*.csv") de la carpeta de subidas
+    ds_csv_files_fallback = SimpleNamespace(
+        id=99,
+        user_id=9,
+        csv_files=["desaparecido.csv"],
+    )
+    assert _resolve_dataset_csv_paths(ds_csv_files_fallback) == [in_upload_csv]
