@@ -46,6 +46,14 @@
 
 </div>
 
+{% set versions = dataset.versions() %}
+{% if versions | length > 1 and versions[-1].id != dataset.id %}
+<div class="alert alert-info" id="newer-version">
+    This is version <b>{{ dataset.get_version() }}</b>. The latest one is
+    <a href="{{ url_for('dataset.subdomain_index', doi=versions[-1].ds_meta_data.dataset_doi) }}">{{ versions[-1].get_version() }}</a>.
+</div>
+{% endif %}
+
 <div class="row">
 
     <div class="col-xl-8 col-lg-12 col-md-12 col-sm-12">
@@ -162,6 +170,42 @@
                         {% endfor %}
                     </div>
 
+                </div>
+                {% endif %}
+
+                {% if versions | length > 1 %}
+                <div class="row mb-2" id="versions">
+                    <div class="col-12">
+                        <span class="text-secondary">Versions</span>
+                        {% if dataset.ds_meta_data.dataset_concept_doi %}
+                        <small class="text-secondary ms-2">Concept DOI (always the latest):
+                            <a href="{{ url_for('dataset.subdomain_index', doi=dataset.ds_meta_data.dataset_concept_doi) }}">{{ dataset.ds_meta_data.dataset_concept_doi }}</a>
+                        </small>
+                        {% endif %}
+                        <table class="table table-sm mt-2">
+                            <thead>
+                                <tr><th>Version</th><th>DOI</th><th>Published (UTC)</th><th class="text-end">Files</th></tr>
+                            </thead>
+                            <tbody>
+                                {% for version in versions | reverse %}
+                                <tr class="version{% if version.id == dataset.id %} table-active{% endif %}">
+                                    <td>
+                                        {{ version.get_version() }}
+                                        {% if version.id == dataset.id %}<span class="badge bg-secondary ms-1">this one</span>{% endif %}
+                                        {% if loop.first %}<span class="badge bg-success ms-1">latest</span>{% endif %}
+                                    </td>
+                                    <td>
+                                        {% if version.ds_meta_data.dataset_doi %}
+                                        <a href="{{ url_for('dataset.subdomain_index', doi=version.ds_meta_data.dataset_doi) }}">{{ version.ds_meta_data.dataset_doi }}</a>
+                                        {% else %}—{% endif %}
+                                    </td>
+                                    <td>{{ version.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                                    <td class="text-end">{{ version.get_files_count() }}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
                 {% endif %}
 
