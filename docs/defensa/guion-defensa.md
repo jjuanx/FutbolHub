@@ -72,8 +72,8 @@ no está en `trunk`.
 | Juan Pozo (@jjuanx) | Project Manager | Contador de descargas (WI 214); coordina newdataset | #43, #44 (#60, de Nicolás, arregló la API para fútbol) | #1 tablero, #15 dominio, #16 modelo `BaseDataset`, #22 descarga CSV y JSON, #37 editar metadatos, #50, #51, #57 (en revisión), #59 | `DSDownloadRecordService`, `DSStatsService`, `app/features/dataset/api.py`, `models.py`, `scripts/github/` |
 | Juan María (@juanitomsp) | Responsable de incidencias | Versionado menor (WI 195); subida de datasets | #37, #38, #39 | #2 plantillas, #18, #24, #25, #26 a #29 | `update_metadata`, `_update_deposition`, `_record_changes`, `EditDataSetForm`, `MetadataChange`, `csv_validator.py` |
 | Manuel (@Madunguin) | DevOps | Fakenodo (WI 177) y tendencias (WI 211) | #26 a #29, #45, #46 | #7 a #10 y #58 (CD y Render), #24, #38, #39, #56 (abierta) | `app/features/fakenodo/`, `app/features/zenodo/settings.py`, `trending.py`, `CD_render.yml`, `render.yaml`, `Dockerfile.render` |
-| Nicolás (@Nicopm0905) | Responsable de calidad | ZIP y GitHub (WI 182) | #30, #31, #32 | #5 criterios de revisión, #6 y #53 y #47 (CI), #17, #18, #36 (aprobada, sin integrar), #60, #61 (cambios solicitados) | `save_temp_zip`, `_read_zip_csv_files`, `_is_unsafe_zip_path`, `github_import.py`, `CI_*.yml` |
-| Alejandro (@alepm03) | Gestión de la configuración | Versionado mayor (WI 196) | #33, #34, #35, #36 (aprobada, sin integrar), #61 (cambios solicitados) | #4 CONTRIBUTING, #8, #12 y #13 (entregas), #20, #54, #57 | `versioning.py`, `storage.py`, `DSMetaData` (versión y concepto), `CONTRIBUTING.md` |
+| Nicolás (@Nicopm0905) | Responsable de calidad | ZIP y GitHub (WI 182) | #30, #31, #32 | #5 criterios de revisión, #6 y #53 y #47 (CI), #17, #18, #36 (aprobada, sin integrar), #60, #61 | `save_temp_zip`, `_read_zip_csv_files`, `_is_unsafe_zip_path`, `github_import.py`, `CI_*.yml` |
+| Alejandro (@alepm03) | Gestión de la configuración | Versionado mayor (WI 196) | #33, #34, #35, #36 (aprobada, sin integrar), #61 | #4 CONTRIBUTING, #8, #12 y #13 (entregas), #20, #54, #57 | `versioning.py`, `storage.py`, `DSMetaData` (versión y concepto), `CONTRIBUTING.md` |
 | Roberto (@RobertoRoloG) | Documentación | Búsqueda avanzada (WI 194) | #40, #41, #42 | #3 wiki y diario, #19 clasificación, #21 filtros de dominio, #55 pruebas de carga | `app/features/explore/`, `standings.py`, `docs/wiki/` |
 
 Contribuciones compartidas que se aclaran en cuanto se pregunten: #17 y #18
@@ -148,9 +148,8 @@ abrir el código.
   actualizar, publicar) y sube la versión menor; el DOI no cambia. Se anota
   cada campo en `MetadataChange`.
 - **¿Y si el depósito falla?** No se guarda nada y la ruta devuelve 502 con un
-  mensaje genérico; en la edición el token no se escribe en los logs (revisión
-  de #38). En la subida UVL queda un caso que sí lo registra, pedido en la
-  revisión de #61 y pendiente de corregir.
+  mensaje genérico; el token no se escribe en los logs (revisión de #38 para
+  la edición y de #61 para la subida).
 - **¿Quién puede editar?** Solo el propietario (403 si no).
 - **¿Qué valida el CSV?** Cabecera exacta, celdas vacías y tipos, goles no
   negativos, equipo distinto de sí mismo, un partido por equipo y jornada, sin
@@ -226,7 +225,6 @@ abrir el código.
 |---|---|---|
 | Render sigue en 0.2.0 | «Render tiene la 0.2.0; la 1.0.0 está pendiente de #13» y no decir «todo está desplegado» | Enseñar `/health` con el SHA real y la release 0.2.0; demo en local |
 | #36 sigue sin integrar | «El historial de versiones está aprobado y pendiente de integrar» | Enseñar los DOI antiguos abriendo su versión |
-| #61 sigue sin integrar | No hace falta mencionarlo en la demo | Si preguntan, explicarlo |
 | #57 y #56 abiertas | Decirlo con su estado | Enseñar el CI de `main` en verde |
 
 ## 7. Discrepancias a revisar con el equipo
@@ -240,8 +238,8 @@ el código y aquí se dejan para decidir.
    issues de FutbolHub son #1 a #61. Propuesta: hablar de «versionado menor»,
    «tendencias» y las issues propias (#37 a #39, #45 y #46...).
 2. **Render no está en la 1.0.0.** `https://futbolhub.onrender.com/health` da
-   `fc64fb2` (0.2.0). Faltan en Render #20, #22, #24, #31, #32, #34, #35, #43 a #46
-   y #60. La frase final del tramo 6 solo es cierta cuando se cierre #13 y el
+   `fc64fb2` (0.2.0). Faltan en Render #20, #22, #24, #31, #32, #34, #35, #43 a #46,
+   #60 y #61. La frase final del tramo 6 solo es cierta cuando se cierre #13 y el
    SHA de `/health` sea el de la 1.0.0.
 3. **Fakenodo no está en Render.** `features_prod` está vacío y
    `/fakenodo/health` da 404 en Render. El tramo 2 solo se puede hacer en local
@@ -266,8 +264,8 @@ el código y aquí se dejan para decidir.
    depósito): hay que usar el subido en directo.
 8. **Tramo 4, «una jornada más».** Los CSV de ejemplo traen temporadas
    completas (ida y vuelta). Se propone subir la ida (jornadas 1 a 19) y
-   añadir la vuelta (20 a 38) como v2.0. #36 está aprobada sin integrar y #61
-   tiene cambios solicitados; #34 y #35 están en `trunk` pero no en la 0.2.0.
+   añadir la vuelta (20 a 38) como v2.0. #36 está aprobada sin integrar; #34,
+   #35 y #61 están en `trunk` pero no en la 0.2.0.
 9. **Tramo 6, «descargar» y «/api/…».** El contador cuenta descargas únicas por
    navegador: ZIP y JSON seguidos suman una sola. «Descargar CSV» y «Exportar
    JSON» (#22) están en `trunk` pero no en la 0.2.0, así que Render muestra

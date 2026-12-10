@@ -178,7 +178,7 @@ ensayo: una para aprender el orden de clics y otra para ajustarse al tiempo.
       vídeo corto de la importación guardado.
 - [ ] **Alejandro (tramo 4).** «New version» disponible (el dataset tiene
       concepto). Publicada la v2.0 con DOI nuevo y mismo concept DOI. DOI y
-      concept DOI de la v1 y la v2 anotados. Estado de #36 y #61 mirado el día
+      concept DOI de la v1 y la v2 anotados. Estado de #36 mirado el día
       de la grabación.
 - [ ] **Roberto (tramo 5).** La URL de ejemplo da los mismos resultados en otra
       pestaña; el equipo de la búsqueda existe en los datos. Nombre exacto
@@ -217,7 +217,7 @@ ensayo: una para aprender el orden de clics y otra para ajustarse al tiempo.
 | Los datasets de Render no tienen ficheros | Hubo un despliegue después de crearlos: volver a subirlos |
 | El contador no sube | Es el mismo navegador: usar incógnito u otro navegador |
 | Importar de GitHub falla | Usar el vídeo guardado y decir qué error era; probar `zip_correcto.zip` |
-| #36 o #61 no están integradas | No enseñarlas; seguir el plan B de cada tramo en `guion-demo.md` |
+| #36 no está integrada | No enseñarla; seguir el plan B del tramo 4 en `guion-demo.md` |
 | Pregunta individual que no se sabe | Decir qué se sabe, dónde está el código y a quién del equipo pertenece (acta, sección 6, norma 6) |
 
 ## 6. Ensayo y registro en el diario

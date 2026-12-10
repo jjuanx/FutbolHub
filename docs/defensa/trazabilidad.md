@@ -173,8 +173,7 @@ Evidencia: `docs/wiki/Home.md` y `docs/wiki/Decisiones.md`.
 No es obligatoria, pero da credibilidad: se dice qué está sin terminar.
 Abiertas el 10/12/2026: #13 (entrega 1.0.0), #14 (esta preparación), #36
 (historial de versiones, aprobada y sin integrar), #50, #51 y #52 (proceso y
-MariaDB/TLS), #56 (protección de ramas), #57 (pruebas por miembro) y #61
-(subida parcial, con cambios solicitados). Actualizar la lista el día de la defensa
+MariaDB/TLS), #56 (protección de ramas) y #57 (pruebas por miembro). Actualizar la lista el día de la defensa
 con `gh issue list --state open`.
 
 ## Cómo está contado en 4:00

@@ -49,11 +49,11 @@ Hasta que no se cierre la entrega 1.0.0 (#13), la frase «todo está integrado,
 probado en el CI y desplegado en Render» no es cierta. Detalle por
 funcionalidad en el apartado 1 del [guion de la demo](guion-demo.md).
 
-Pendientes que afectan a la demo y se enseñan solo si están integrados a fecha
-de la grabación: #36 (historial de versiones, aprobada y sin integrar) y #61
-(aviso de subida parcial, con cambios solicitados). Cada tramo propone su plan
-B. La #22 (descarga CSV y exportación a JSON) ya está en `trunk` (`92a9ba5`),
-pero no en Render.
+Pendiente que afecta a la demo y se enseña solo si está integrado a fecha de
+la grabación: #36 (historial de versiones, aprobada y sin integrar), con su
+plan B en el tramo 4. La #22 (descarga CSV y exportación a JSON, `92a9ba5`) y
+la #61 (aviso de subida parcial, `ee7e6ab`) ya están en `trunk`, pero no en
+Render.
 
 Las discrepancias entre el reparto acordado y el código (números de WI,
 Fakenodo en Render, ZIP todo o nada, ranking solo por descargas, contador

@@ -52,7 +52,7 @@ con Fakenodo, usuarios y datos sembrados (`rosemary db:seed`), en
 | Importar desde GitHub, informe de importados y rechazados | #31, #32 | Sí | **No** |
 | Versionado mayor: modelo, ficheros por versión, nueva versión | #33, #34, #35 | Sí | #33 sí, **#34 y #35 no** |
 | Historial de versiones y concept DOI que abre la última | #36 | **No: aprobada, sin integrar** (`36-historial-versiones`) | No |
-| Aviso de subida parcial sin borrador huérfano | #61 | **No: cambios solicitados** (`61-aviso-subida-parcial`) | No |
+| Aviso de subida parcial sin borrador huérfano | #61 | Sí (`ee7e6ab`, 10/12) | **No** |
 | Búsqueda avanzada y filtros en la URL | #21, #40, #41, #42 | Sí | Sí |
 | Contador de descargas y visitas, API de estadísticas | #43, #44, #60 | Sí | **No** |
 | Ranking de tendencias y sección en la portada | #45, #46 | Sí | **No** |
@@ -180,7 +180,7 @@ Notas:
 ## 6. Tramo 4. Alejandro (4:45 a 6:20): versionado mayor
 
 Funcionalidad: #33, #34, #35 (integradas en `trunk`), #36 (aprobada, sin
-integrar) y #61 (con cambios solicitados). Se continúa con el dataset de los tramos 1 y 2.
+integrar) y #61 (integrada). Se continúa con el dataset de los tramos 1 y 2.
 
 | Tiempo | Pantalla | Qué se hace | Qué se dice |
 |---|---|---|---|
@@ -202,8 +202,10 @@ Notas:
   (modelo de versiones #33, almacenamiento por versión #34, publicar #35) y
   las entregas etiquetadas **0.1.0** (22/11/2026) y **0.2.0** (04/12/2026) en
   `https://github.com/jjuanx/FutbolHub/releases`.
-- Con #61 sin integrar, una subida parcial no muestra aviso en pantalla: no
-  forzar ese caso en la demo.
+- Desde #61, si Zenodo/Fakenodo falla al subir, «My datasets» avisa de la
+  subida parcial y deja el dataset en «Unsynchronized datasets». No hace falta
+  forzarlo en la demo; si ocurre en Render, es la señal de que no publica con
+  DOI (apartado 0). #61 no está en la 0.2.0.
 
 ## 7. Tramo 5. Roberto (6:20 a 7:55): búsqueda avanzada
 
