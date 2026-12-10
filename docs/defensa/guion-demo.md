@@ -51,7 +51,7 @@ con Fakenodo, usuarios y datos sembrados (`rosemary db:seed`), en
 | Subir ZIP con protección zip slip y zip bomb | #30 | Sí | Sí |
 | Importar desde GitHub, informe de importados y rechazados | #31, #32 | Sí | **No** |
 | Versionado mayor: modelo, ficheros por versión, nueva versión | #33, #34, #35 | Sí | #33 sí, **#34 y #35 no** |
-| Historial de versiones y concept DOI que abre la última | #36 | **No: aprobada, sin integrar** (`36-historial-versiones`) | No |
+| Historial de versiones y concept DOI que abre la última | #36 | Sí (`726d7d8`) | No |
 | Aviso de subida parcial sin borrador huérfano | #61 | Sí (`ee7e6ab`, 10/12) | **No** |
 | Búsqueda avanzada y filtros en la URL | #21, #40, #41, #42 | Sí | Sí |
 | Contador de descargas y visitas, API de estadísticas | #43, #44, #60 | Sí | **No** |
@@ -179,15 +179,15 @@ Notas:
 
 ## 6. Tramo 4. Alejandro (4:45 a 6:20): versionado mayor
 
-Funcionalidad: #33, #34, #35 (integradas en `trunk`), #36 (aprobada, sin
-integrar) y #61 (integrada). Se continúa con el dataset de los tramos 1 y 2.
+Funcionalidad: #33, #34, #35, #36 y #61
+(integradas en `trunk`). Se continúa con el dataset de los tramos 1 y 2.
 
 | Tiempo | Pantalla | Qué se hace | Qué se dice |
 |---|---|---|---|
 | 4:45 a 4:55 | Página del dataset (v1.1) | Señalar el DOI y el DOI de concepto anotados (tarjeta de apuntes) | «Esta es la versión 1; tiene la ida, jornadas 1 a 19» |
 | 4:55 a 5:10 | Botón «New version» (`/dataset/<id>/new-version`) | En «CSV files to add or replace» elegir `laliga_2024_25_vuelta.csv`; sin marcar ficheros a quitar | «Con ficheros nuevos no se edita: se publica una versión nueva» |
 | 5:10 a 5:50 | Publicar y redirección a la página nueva | Pulsar «Publish new version». Aviso «Version v2.0 published with a new DOI.». Señalar el DOI **nuevo**, el mismo DOI de concepto, la insignia `v2.0`, 20 equipos y 380 partidos | «Cada versión mayor es su propio dataset con su DOI; todas comparten el DOI de concepto» |
-| 5:50 a 6:10 | Historial de versiones o DOI antiguo | **Solo si #36 está integrada:** lista de versiones («this one», «latest»), aviso en la v1.0 y el concept DOI que abre la última. **Si no:** abrir `/doi/<DOI de la v1.1>/`, que sigue abriendo la v1 con sus ficheros | «Los DOIs antiguos siguen funcionando: cada uno abre su versión» |
+| 5:50 a 6:10 | Historial de versiones o DOI antiguo | En la página del dataset: lista de versiones («this one», «latest»), aviso en la v1.0 y el concept DOI que abre la última | «Los DOIs antiguos siguen funcionando: cada uno abre su versión» |
 | 6:10 a 6:20 | Plano fijo en los dos DOI | Frase | **Frase clave:** «Ficheros nuevos implican DOI nuevo; el DOI de concepto agrupa todas las versiones» |
 
 Notas:

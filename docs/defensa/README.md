@@ -26,10 +26,9 @@ cada miembro explica su WI y el proceso del equipo.
 | 5 | Roberto | 6:20 a 7:55 | Búsqueda avanzada |
 | 6 | Juan Pozo | 7:55 a 9:30 | Contador de descargas y cierre |
 
-Seis tramos de 1:35 suman 9:30. Para la defensa se propone añadir una
-apertura de 1:00, un bloque de trazabilidad de 4:00 (cada miembro 0:40) y un
-cierre de 0:30: 15:00 en total, más preguntas. La duración real de la defensa
-no consta en el repositorio y hay que confirmarla con el tutor.
+Seis tramos de 1:35 suman 9:30. La defensa dura 35 minutos: 5 de sistema
+funcionando, 5 de resultados, 10 de cambio en directo y 15 de preguntas
+(detalle en el [guion de la defensa](guion-defensa.md)).
 
 ## Estado de #14
 
@@ -40,7 +39,7 @@ no consta en el repositorio y hay que confirmarla con el tutor.
 | Reparto del tiempo por miembro | Hecho (`guion-defensa.md`) |
 | Ensayo con todo el equipo la semana anterior | **Pendiente.** La defensa es en cuatro días: se propone el 11/12 (técnico) y el 13/12 (completo y cronometrado) |
 | Ensayo completo registrado en el diario | **Pendiente**; plantilla en el apartado 6 del checklist |
-| Revisión de otro miembro registrada y CI en verde | **Pendiente** de revisión; no se integra hasta tenerla |
+| Revisión de otro miembro registrada y CI en verde | Hecho: aprobada por @RobertoRoloG |
 
 ## Qué está listo y qué no (10/12/2026)
 
@@ -49,11 +48,8 @@ Hasta que no se cierre la entrega 1.0.0 (#13), la frase «todo está integrado,
 probado en el CI y desplegado en Render» no es cierta. Detalle por
 funcionalidad en el apartado 1 del [guion de la demo](guion-demo.md).
 
-Pendiente que afecta a la demo y se enseña solo si está integrado a fecha de
-la grabación: #36 (historial de versiones, aprobada y sin integrar), con su
-plan B en el tramo 4. La #22 (descarga CSV y exportación a JSON, `92a9ba5`) y
-la #61 (aviso de subida parcial, `ee7e6ab`) ya están en `trunk`, pero no en
-Render.
+La #22 (descarga CSV y exportación a JSON), la #36 (historial de versiones) y
+la #61 (aviso de subida parcial) ya están en `trunk`, pero no en Render.
 
 Las discrepancias entre el reparto acordado y el código (números de WI,
 Fakenodo en Render, ZIP todo o nada, ranking solo por descargas, contador

@@ -13,33 +13,26 @@ probables. La parte técnica de pantalla está en el
 
 ## 1. Estructura y tiempos
 
-El reparto del vídeo se usa tal cual como bloque de demo (9:30). No consta en
-el repositorio cuánto dura la defensa de cada equipo: la estructura de abajo es
-una **propuesta de 15:00 más preguntas**, a ajustar cuando el tutor confirme
-el tiempo.
+La defensa (14 y 16 de diciembre) tiene un hueco de **35 minutos estrictos**.
+Fuente: la revisión de @RobertoRoloG en #14, que cita las instrucciones
+publicadas para esos días.
 
-| Bloque | Quién | Duración | Acumulado |
+| Bloque | Qué se hace | Duración | Acumulado |
 |---|---|---|---|
-| A. Apertura: qué es FutbolHub, qué se entrega (1.0.0), cómo está organizada la defensa | Juan Pozo | 1:00 | 1:00 |
-| B. Demo, seis tramos de 1:35 (ver apartado 2) | Los seis | 9:30 | 10:30 |
-| C. Del issue al despliegue (trazabilidad), seis intervenciones de 0:40 | Los seis | 4:00 | 14:30 |
-| D. Cierre | Juan Pozo | 0:30 | 15:00 |
-| E. Preguntas individuales | Todos | lo que indique el tutor | |
+| 1. Sistema funcionando | Cada miembro enseña el sistema instalado y en marcha (local o contenedor) y se entrega la hoja de evaluación impresa, rellena y firmada por todo el equipo | 5:00 | 5:00 |
+| 2. Resultados | Principales resultados respecto a los WIs | 5:00 | 10:00 |
+| 3. Cambio en directo | El tutor pide un cambio pequeño: se reparte entre el equipo con nuestra mecánica de trabajo y se despliega donde corresponda | 10:00 | 20:00 |
+| 4. Preguntas | Individuales y grupales | 15:00 | 35:00 |
 
-Comprobación de sumas: 6 x 1:35 = 9:30 (6 x 95 s = 570 s); 6 x 0:40 = 4:00;
-1:00 + 9:30 + 4:00 + 0:30 = 15:00.
+El vídeo de 9:30 (apartado 2) es una pieza aparte. Los textos de apertura,
+trazabilidad y cierre de este documento sirven de material para los bloques 2
+y 4: en el bloque 2 solo hay 5:00, es decir, unos 0:50 por persona.
 
-Si hay menos tiempo (de menos a más importante):
-
-1. Bloque C a 0:20 por persona (2:00): una frase y una pantalla cada uno.
-   Total 13:00.
-2. Bloque A a 0:30. Total 12:30.
-3. Demo con los recortes del apartado 2 del guion de la demo.
-4. Si aun así no cabe, pedir al tutor que el bloque B sea el vídeo grabado y
-   que el equipo defienda en directo solo C, D y las preguntas.
-
-Si hay más tiempo, se amplía la demo en directo en Render (no el reparto) y se
-deja más tiempo para preguntas.
+Para el bloque 3, ensayar antes el recorrido completo: issue, rama, commit,
+los cuatro checks y merge. `trunk` y `main` están protegidas (#56), así que el
+merge se sube primero a la rama de la tarea y se avanza la rama protegida
+cuando pasa el CI ([pasos](../proteger-ramas.md)). Solo el CI tarda varios
+minutos de los 10: lanzar el push cuanto antes y explicar mientras corre.
 
 ## 2. Reparto de la demo (el acordado para el vídeo)
 
@@ -72,8 +65,8 @@ no está en `trunk`.
 | Juan Pozo (@jjuanx) | Project Manager | Contador de descargas (WI 214); coordina newdataset | #43, #44 (#60, de Nicolás, arregló la API para fútbol) | #1 tablero, #15 dominio, #16 modelo `BaseDataset`, #22 descarga CSV y JSON, #37 editar metadatos, #50, #51, #57 (en revisión), #59 | `DSDownloadRecordService`, `DSStatsService`, `app/features/dataset/api.py`, `models.py`, `scripts/github/` |
 | Juan María (@juanitomsp) | Responsable de incidencias | Versionado menor (WI 195); subida de datasets | #37, #38, #39 | #2 plantillas, #18, #24, #25, #26 a #29 | `update_metadata`, `_update_deposition`, `_record_changes`, `EditDataSetForm`, `MetadataChange`, `csv_validator.py` |
 | Manuel (@Madunguin) | DevOps | Fakenodo (WI 177) y tendencias (WI 211) | #26 a #29, #45, #46 | #7 a #10 y #58 (CD y Render), #24, #38, #39, #56 (abierta) | `app/features/fakenodo/`, `app/features/zenodo/settings.py`, `trending.py`, `CD_render.yml`, `render.yaml`, `Dockerfile.render` |
-| Nicolás (@Nicopm0905) | Responsable de calidad | ZIP y GitHub (WI 182) | #30, #31, #32 | #5 criterios de revisión, #6 y #53 y #47 (CI), #17, #18, #36 (aprobada, sin integrar), #60, #61 | `save_temp_zip`, `_read_zip_csv_files`, `_is_unsafe_zip_path`, `github_import.py`, `CI_*.yml` |
-| Alejandro (@alepm03) | Gestión de la configuración | Versionado mayor (WI 196) | #33, #34, #35, #36 (aprobada, sin integrar), #61 | #4 CONTRIBUTING, #8, #12 y #13 (entregas), #20, #54, #57 | `versioning.py`, `storage.py`, `DSMetaData` (versión y concepto), `CONTRIBUTING.md` |
+| Nicolás (@Nicopm0905) | Responsable de calidad | ZIP y GitHub (WI 182) | #30, #31, #32 | #5 criterios de revisión, #6 y #53 y #47 (CI), #17, #18, #36, #60, #61 | `save_temp_zip`, `_read_zip_csv_files`, `_is_unsafe_zip_path`, `github_import.py`, `CI_*.yml` |
+| Alejandro (@alepm03) | Gestión de la configuración | Versionado mayor (WI 196) | #33, #34, #35, #36, #61 | #4 CONTRIBUTING, #8, #12 y #13 (entregas), #20, #54, #57 | `versioning.py`, `storage.py`, `DSMetaData` (versión y concepto), `CONTRIBUTING.md` |
 | Roberto (@RobertoRoloG) | Documentación | Búsqueda avanzada (WI 194) | #40, #41, #42 | #3 wiki y diario, #19 clasificación, #21 filtros de dominio, #55 pruebas de carga | `app/features/explore/`, `standings.py`, `docs/wiki/` |
 
 Contribuciones compartidas que se aclaran en cuanto se pregunten: #17 y #18
@@ -224,8 +217,7 @@ abrir el código.
 | Si en la defensa... | Decir | Plan |
 |---|---|---|
 | Render sigue en 0.2.0 | «Render tiene la 0.2.0; la 1.0.0 está pendiente de #13» y no decir «todo está desplegado» | Enseñar `/health` con el SHA real y la release 0.2.0; demo en local |
-| #36 sigue sin integrar | «El historial de versiones está aprobado y pendiente de integrar» | Enseñar los DOI antiguos abriendo su versión |
-| #57 y #56 abiertas | Decirlo con su estado | Enseñar el CI de `main` en verde |
+| #57 abierta | Decirlo con su estado | Enseñar el CI de `main` en verde |
 
 ## 7. Discrepancias a revisar con el equipo
 
@@ -264,8 +256,8 @@ el código y aquí se dejan para decidir.
    depósito): hay que usar el subido en directo.
 8. **Tramo 4, «una jornada más».** Los CSV de ejemplo traen temporadas
    completas (ida y vuelta). Se propone subir la ida (jornadas 1 a 19) y
-   añadir la vuelta (20 a 38) como v2.0. #36 está aprobada sin integrar; #34,
-   #35 y #61 están en `trunk` pero no en la 0.2.0.
+   añadir la vuelta (20 a 38) como v2.0. #34,
+   #35, #36 y #61 están en `trunk` pero no en la 0.2.0.
 9. **Tramo 6, «descargar» y «/api/…».** El contador cuenta descargas únicas por
    navegador: ZIP y JSON seguidos suman una sola. «Descargar CSV» y «Exportar
    JSON» (#22) están en `trunk` pero no en la 0.2.0, así que Render muestra
@@ -276,5 +268,4 @@ el código y aquí se dejan para decidir.
 11. **Diapositivas.** #14 pide diapositivas. Esta rama entrega el guion de las
     diapositivas y su contenido (`trazabilidad.md`), no el fichero de
     presentación montado.
-12. **Duración de la defensa.** No consta en el repositorio. Los 15:00 son una
-    propuesta.
+12. **Duración de la defensa.** Resuelta: 35 minutos (apartado 1).

@@ -178,8 +178,8 @@ ensayo: una para aprender el orden de clics y otra para ajustarse al tiempo.
       vídeo corto de la importación guardado.
 - [ ] **Alejandro (tramo 4).** «New version» disponible (el dataset tiene
       concepto). Publicada la v2.0 con DOI nuevo y mismo concept DOI. DOI y
-      concept DOI de la v1 y la v2 anotados. Estado de #36 mirado el día
-      de la grabación.
+      concept DOI de la v1 y la v2 anotados. Lista de
+      versiones visible y DOI antiguo abriendo su versión (#36).
 - [ ] **Roberto (tramo 5).** La URL de ejemplo da los mismos resultados en otra
       pestaña; el equipo de la búsqueda existe en los datos. Nombre exacto
       probado (`Sevilla FC`).
@@ -190,6 +190,10 @@ ensayo: una para aprender el orden de clics y otra para ajustarse al tiempo.
 
 ## 4. Antes de grabar o defender
 
+- [ ] **Hoja de evaluación** impresa, rellena y firmada por todo el equipo
+      (se entrega en los primeros 5 minutos de la defensa).
+- [ ] Cada miembro tiene el sistema instalado y arrancando en su equipo
+      (local o contenedor).
 - [ ] Una sola persona controla el navegador de la demo en cada tramo; el resto
       no toca nada.
 - [ ] Navegador limpio: perfil de demo, sin otras pestañas, sin marcadores
@@ -217,7 +221,6 @@ ensayo: una para aprender el orden de clics y otra para ajustarse al tiempo.
 | Los datasets de Render no tienen ficheros | Hubo un despliegue después de crearlos: volver a subirlos |
 | El contador no sube | Es el mismo navegador: usar incógnito u otro navegador |
 | Importar de GitHub falla | Usar el vídeo guardado y decir qué error era; probar `zip_correcto.zip` |
-| #36 no está integrada | No enseñarla; seguir el plan B del tramo 4 en `guion-demo.md` |
 | Pregunta individual que no se sabe | Decir qué se sabe, dónde está el código y a quién del equipo pertenece (acta, sección 6, norma 6) |
 
 ## 6. Ensayo y registro en el diario
