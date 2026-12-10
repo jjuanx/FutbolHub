@@ -1057,3 +1057,53 @@ def test_the_unsynchronized_page_of_a_football_dataset_shows_the_standings(test_
 
     assert response.status_code == 200
     assert 'id="standings"' in response.get_data(as_text=True)
+
+
+# --------------------------------------------------------------------------
+# Partial upload (#61): the list page tells the user why the dataset is not published
+# --------------------------------------------------------------------------
+
+PARTIAL = {
+    "status": "partial",
+    "code": 200,
+    "message": "The dataset was saved, but it could not be published in Zenodo",
+}
+
+
+def test_a_partial_football_upload_is_announced_on_the_list_page(test_client, monkeypatch):
+    _signup(test_client)
+    monkeypatch.setattr(
+        "app.features.dataset.routes.dataset_service.upload_football_dataset", lambda form, current_user: PARTIAL
+    )
+
+    response = test_client.post("/dataset/upload", data=_football_form())
+    page = test_client.get("/dataset/list").get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert "alert-warning" in page
+    assert "could not be published in Zenodo. It is listed under your unsynchronized datasets." in page
+
+
+def test_a_partial_uvl_upload_is_announced_on_the_list_page(test_client, monkeypatch):
+    _signup(test_client)
+    monkeypatch.setattr("app.features.dataset.routes.DataSetForm.validate_on_submit", lambda self: True)
+    monkeypatch.setattr(
+        "app.features.dataset.routes.dataset_service.upload_dataset", lambda form, current_user: PARTIAL
+    )
+
+    test_client.post("/dataset/upload", data={"dataset_type": "uvl"})
+    page = test_client.get("/dataset/list").get_data(as_text=True)
+
+    assert "could not be published in Zenodo. It is listed under your unsynchronized datasets." in page
+
+
+def test_a_complete_upload_shows_no_warning(test_client, monkeypatch):
+    _signup(test_client)
+    ok = {"status": "ok", "code": 200, "message": "Everything works!"}
+    monkeypatch.setattr(
+        "app.features.dataset.routes.dataset_service.upload_football_dataset", lambda form, current_user: ok
+    )
+
+    test_client.post("/dataset/upload", data=_football_form())
+
+    assert "alert-warning" not in test_client.get("/dataset/list").get_data(as_text=True)
