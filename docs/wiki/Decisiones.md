@@ -257,3 +257,11 @@ Esta página recoge de forma cronológica todas las decisiones técnicas, arquit
 - **Decisión:** Traer `main` a `trunk` (f64bf82, sin cambios de contenido), llevar `trunk` a `main` (fc64fb2), etiquetar `0.2.0` y publicar la [release 0.2.0](https://github.com/jjuanx/FutbolHub/releases/tag/0.2.0). Incluye lo integrado en `trunk` desde 0.1.0: Render y CD (#8, #9, #51), fakenodo (#26–#29), dominio de fútbol (#15, #16, #18, #19, #23, #25, #30), versiones y metadatos (#33, #37–#39), búsqueda (#21, #40–#42) y proceso (#49, #50). CI de `main` en verde (Commits, Lint, Pytest y `node --test`).
 - **Retraso:** el hito era el 30/11; la entrega dependía de #8 y #9, que se integraron entre el 03/12 y el 04/12.
 - **Pendiente:** el CD no pudo desplegar `fc64fb2` porque falta el secreto `RENDER_DEPLOY_HOOK_URL` en el repositorio (#59). Producción sigue en la versión de 0.1.0 hasta que se añada el secreto y se reejecute *Deploy on Render*.
+
+---
+
+### 11/12/2026 — Entrega 1.0.0
+- **Decisión:** Traer `main` a `trunk` (9d53a43, sin cambios de contenido), llevar `trunk` a `main` (c495e20), etiquetar `1.0.0` y publicar la [release 1.0.0](https://github.com/jjuanx/FutbolHub/releases/tag/1.0.0), que enumera todos los WIs con sus issues. Llegan a `main` por primera vez #10, #14, #20, #22, #24, #31, #32, #34–#36, #43–#46, #52 (solo el código; TLS desactivado por defecto), #53–#58, #60 y #61.
+- **Protección de ramas:** `trunk` y `main` exigen Conventional Commits, lint, pytest y selenium en el SHA exacto (#56). Los dos merges se probaron antes en `13-entrega-1-0-0` y `13-entrega-1-0-0-main` y después se avanzaron las ramas protegidas a esos mismos SHA.
+- **Despliegue:** CI de `main` en verde (Commits, Lint, Pytest, Selenium y `node --test`). *Deploy on Render* desplegó `c495e20` y lo verificó: `/health` responde HTTP 200 con SQL disponible y ese commit ([run 48767632112](https://github.com/jjuanx/FutbolHub/actions/runs/48767632112)).
+- **Pendiente:** activar `MARIADB_TLS_MODE=verify_identity` en Render y acreditarlo sigue en #52.

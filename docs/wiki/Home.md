@@ -48,6 +48,7 @@ El detalle completo y justificado se encuentra en la página de **[Decisiones de
 | 04/12/2026 | **D-12: Entrega 0.2.0** | `trunk` llevado a `main` (fc64fb2), etiqueta `0.2.0` y release con lo integrado desde 0.1.0. Sale con retraso respecto al 30/11 porque dependía de #8 y #9. El despliegue en Render queda pendiente del secreto `RENDER_DEPLOY_HOOK_URL` (#59). | [Decisiones §04/12/2026](Decisiones#04122026--entrega-020) · Issue #12 · [Release](https://github.com/jjuanx/FutbolHub/releases/tag/0.2.0) |
 
 | 04/12/2026 | **D-13: Retirada completa del CD heredado** | Eliminar la feature antigua, su imagen/Compose y scripts exclusivos; alternativas manuales sin Watchtower y migración histórica conservada. Aprobada por Juan María el 08/12/2026. | [Decisiones §04/12/2026](Decisiones#04122026--retirada-completa-del-cd-heredado-58) · Issue #58 |
+| 11/12/2026 | **D-14: Entrega 1.0.0** | `main` traído a `trunk` (9d53a43, sin cambios de contenido), `trunk` llevado a `main` (c495e20), etiqueta `1.0.0` y release con todos los WIs. Los dos commits pasaron los cuatro checks obligatorios en ramas de la issue antes de mover `trunk` y `main` (#56). Desplegada y verificada en Render por el CD. | [Decisiones §11/12/2026](Decisiones#11122026--entrega-100) · Issue #13 · [Release](https://github.com/jjuanx/FutbolHub/releases/tag/1.0.0) |
 
 ---
 
