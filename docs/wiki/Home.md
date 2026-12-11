@@ -48,6 +48,7 @@ El detalle completo y justificado se encuentra en la página de **[Decisiones de
 | 04/12/2026 | **D-12: Entrega 0.2.0** | `trunk` llevado a `main` (fc64fb2), etiqueta `0.2.0` y release con lo integrado desde 0.1.0. Sale con retraso respecto al 30/11 porque dependía de #8 y #9. El despliegue en Render queda pendiente del secreto `RENDER_DEPLOY_HOOK_URL` (#59). | [Decisiones §04/12/2026](Decisiones#04122026--entrega-020) · Issue #12 · [Release](https://github.com/jjuanx/FutbolHub/releases/tag/0.2.0) |
 
 | 04/12/2026 | **D-13: Retirada completa del CD heredado** | Eliminar la feature antigua, su imagen/Compose y scripts exclusivos; alternativas manuales sin Watchtower y migración histórica conservada. Aprobada por Juan María el 08/12/2026. | [Decisiones §04/12/2026](Decisiones#04122026--retirada-completa-del-cd-heredado-58) · Issue #58 |
+| 11/12/2026 | **D-15: Fakenodo y datos de ejemplo en Render** | Render carga Fakenodo y siembra la base y los ficheros de ejemplo al arrancar, para que la demo de la defensa funcione allí. Corrige la decisión de #29. Lo subido en directo se pierde en cada reinicio del plan gratuito. | [Decisiones §11/12/2026](Decisiones#11122026--fakenodo-y-datos-de-ejemplo-en-render-para-la-defensa-62) · Issue #62 |
 
 ---
 

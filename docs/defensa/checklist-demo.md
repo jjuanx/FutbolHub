@@ -20,8 +20,8 @@ tú.
       «Unsynchronized datasets». Si queda sin sincronizar, los tramos 1 y 4 se
       hacen en local. Borrar o ignorar el dataset de prueba después.
 - [ ] **Decisión anotada** en la issue #14: demo en Render (plan A) o en local
-      (plan B), y qué tramos van en cada uno. Fakenodo, el tramo 2 completo,
-      solo existe en local (`features_dev`).
+      (plan B), y qué tramos van en cada uno. Desde la 1.0.1 (#62) Fakenodo
+      también está en Render, así que el tramo 2 se puede hacer allí.
 - [ ] No se despliega (no se integra en `main`) **después** de preparar los
       datos en Render: los ficheros subidos viven en el sistema de ficheros del
       contenedor y el plan gratuito **no los conserva** entre despliegues ni
@@ -57,11 +57,18 @@ tú.
 
 ### 2.2 Render (plan A)
 
-- [ ] Base de datos vacía: no hay usuarios. Registrar un usuario con
-      «Sign Up» (nombre, apellidos, correo y contraseña) y dejarlo anotado en
-      un gestor de contraseñas del equipo, **no** en el repositorio.
-- [ ] Servicio **despierto**: abrir `/health` unos minutos antes. El plan
-      gratuito se duerme tras un rato sin tráfico y la primera carga tarda.
+- [ ] Desde la 1.0.1 (#62) Render siembra la base al arrancar si faltan los
+      usuarios de ejemplo: `user1@example.com` y `user2@example.com`
+      (contraseña `1234`) y los cuatro datasets de fútbol. Comprobar que
+      `https://futbolhub.onrender.com/explore` los lista.
+- [ ] `https://futbolhub.onrender.com/fakenodo/health` responde 200.
+- [ ] **No desplegar** en las horas previas a la defensa: cada despliegue o
+      reinicio borra el disco del plan gratuito y, con él, lo que se haya
+      subido en Render (los datasets sembrados se recuperan solos).
+- [ ] Servicio **despierto**: abrir `/health` unos minutos antes y, desde
+      que se suban datos para la demo, cada menos de 15 minutos. El plan
+      gratuito se duerme tras un rato sin tráfico, la primera carga tarda y
+      al dormirse se pierde lo subido.
 - [ ] Para el ranking de tendencias hacen falta descargas **únicas** en los
       últimos 7 o 30 días: descargar cada dataset desde navegadores o ventanas
       de incógnito distintos (una cookie por ventana) y con distinto número de
