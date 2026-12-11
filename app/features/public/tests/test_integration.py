@@ -1,6 +1,7 @@
 """HTTP integration tests for public via the Flask test client."""
 
 import pytest
+from bs4 import BeautifulSoup
 
 from app import db
 from app.features.auth.models import User
@@ -101,7 +102,8 @@ def test_index_lists_only_synchronized_datasets(test_app, test_client):
     # A dataset without a DOI is not published to the landing page.
     assert "Draft models" not in html
     # Newest synchronized dataset first.
-    assert html.index("Beta models") < html.index("Alpha models")
+    latest = BeautifulSoup(html, "html.parser").select_one("#latest-datasets").get_text()
+    assert latest.index("Beta models") < latest.index("Alpha models")
 
 
 def test_index_renders_a_synchronized_dataset_without_tags(test_app, test_client):

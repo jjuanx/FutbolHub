@@ -18,6 +18,7 @@ Repositorio de datasets de resultados de partidos de fútbol en formato CSV inte
   - [Decisiones del equipo](docs/wiki/Decisiones.md)
   - [Registro de incumplimientos](docs/wiki/Incumplimientos.md)
 - **Guía de contribución y criterios de calidad:** [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Preparación de la defensa (guion, demo, reparto y trazabilidad):** [docs/defensa/](docs/defensa/README.md)
 - **Proyecto base (UVLHub, DiversoLab):** [docs.uvlhub.io](https://docs.uvlhub.io/)
 
 ## Despliegue en Render

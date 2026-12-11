@@ -4,6 +4,10 @@ Fecha: 21 de noviembre de 2026.
 Responsable: Manuel Duarte Alvarez.
 Tarea: #7. Revisor previsto: Alejandro.
 
+**Actualización del 04/12/2026:** esta es la decisión histórica de #7. La
+[#58](2026-12-04-retirada-cd-heredado.md) completa la retirada y elimina
+también la feature y las pruebas que entonces se conservaron en desarrollo.
+
 ## Contexto y decision
 
 La seccion 8 del acta fundacional establece Render como plataforma de

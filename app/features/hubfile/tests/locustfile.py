@@ -3,63 +3,56 @@ import random
 from locust import HttpUser, TaskSet, between, task
 from splent_framework.environment.host import get_host_for_locust_testing
 
-# Used only if the seeded catalog cannot be discovered through the public API.
 FALLBACK_FILE_IDS = [1]
 
 
 class HubfileBehavior(TaskSet):
-    """Traffic over the two hubfile endpoints.
-
-    Viewing is what the dataset page does on every expand, so it is by far the
-    most frequent operation; downloading a single UVL file is rarer. Both write
-    an access record row, which is exactly what they do in production, and
-    neither of them alters the stored files.
-    """
+    """Carga sobre visualización y descarga de ficheros (CSV de fútbol y UVL)."""
 
     def on_start(self):
         self.file_ids = list(FALLBACK_FILE_IDS)
         self.discover_files()
 
     def discover_files(self):
-        """Read the seeded hubfile ids instead of hardcoding them."""
-        response = self.client.get("/api/v1/datasets/", name="/api/v1/datasets/")
+        """Descubre ficheros CSV de fútbol y UVL a través de Explore."""
+        response = self.client.get(
+            "/explore",
+            params={"format": "json"},
+            name="/explore [GET] file discovery",
+        )
         if response.status_code != 200:
-            print(f"Dataset API listing failed: {response.status_code}")
             return
 
         try:
-            items = response.json().get("items", [])
+            datasets = response.json()
         except ValueError:
-            print("Dataset API listing did not return JSON")
             return
 
-        file_ids = [file["file_id"] for item in items for file in item.get("files", []) if file.get("file_id")]
+        file_ids = [f_item["id"] for ds in datasets for f_item in ds.get("files", []) if f_item.get("id")]
         if file_ids:
             self.file_ids = file_ids
 
     @task(8)
     def view_file(self):
         file_id = random.choice(self.file_ids)
-        response = self.client.get(f"/file/view/{file_id}", name="/file/view/[id]")
-        if response.status_code != 200:
-            print(f"File view failed: {response.status_code}")
-            return
-
-        try:
-            payload = response.json()
-        except ValueError:
-            print("File view did not return JSON")
-            return
-
-        if not payload.get("success"):
-            print(f"File view reported an error: {payload.get('error')}")
+        with self.client.get(f"/file/view/{file_id}", name="/file/view/[id]", catch_response=True) as response:
+            if response.status_code != 200:
+                response.failure(f"File view failed: {response.status_code}")
+                return
+            try:
+                payload = response.json()
+            except ValueError:
+                response.failure("File view did not return JSON")
+                return
+            if not payload.get("success"):
+                response.failure(f"File view reported error: {payload.get('error')}")
 
     @task(2)
     def download_file(self):
         file_id = random.choice(self.file_ids)
-        response = self.client.get(f"/file/download/{file_id}", name="/file/download/[id]")
-        if response.status_code != 200:
-            print(f"File download failed: {response.status_code}")
+        with self.client.get(f"/file/download/{file_id}", name="/file/download/[id]", catch_response=True) as response:
+            if response.status_code != 200:
+                response.failure(f"File download failed: {response.status_code}")
 
 
 class HubfileUser(HttpUser):

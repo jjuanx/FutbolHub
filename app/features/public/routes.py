@@ -1,12 +1,13 @@
 import logging
 import os
 
-from flask import jsonify, render_template
+from flask import jsonify, render_template, request
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app import db
 from app.features.dataset.services import DataSetService
+from app.features.dataset.trending import TrendingService
 from app.features.hubfile.services import HubfileService
 from app.features.public import public_bp
 
@@ -14,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 dataset_service = DataSetService()
 hubfile_service = HubfileService()
+trending_service = TrendingService()
 
 
 @public_bp.route("/health")
@@ -30,8 +32,13 @@ def health():
 @public_bp.route("/")
 def index():
     logger.info("Access index")
+    period = request.args.get("period", "week")
+    if period not in ("week", "month"):
+        period = "week"
     return render_template(
         "public/index.html",
+        trending=trending_service.rank(period=period),
+        trending_period=period,
         datasets=dataset_service.latest_synchronized(),
         datasets_counter=dataset_service.count_synchronized_datasets(),
         files_counter=hubfile_service.count(),

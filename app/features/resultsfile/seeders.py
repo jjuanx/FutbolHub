@@ -5,6 +5,7 @@ from pathlib import Path
 from splent_framework.seeders.BaseSeeder import BaseSeeder
 
 from app.features.auth.models import User
+from app.features.dataset import storage
 from app.features.dataset.csv_validator import validate_results_csv
 from app.features.dataset.models import Author, DSMetaData, DSMetrics, FootballDataSet, PublicationType
 from app.features.dataset.services import calculate_checksum_and_size
@@ -78,7 +79,7 @@ class ResultsFileSeeder(BaseSeeder):
         )
         self.seed([dataset])
 
-        folder = os.path.join(os.getenv("WORKING_DIR", ""), "uploads", f"user_{user.id}", f"dataset_{dataset.id}")
+        folder = storage.version_folder(dataset, user.id)
         os.makedirs(folder, exist_ok=True)
         for filename in filenames:
             shutil.copy(EXAMPLES_DIR / filename, folder)

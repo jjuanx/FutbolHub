@@ -9,12 +9,12 @@ Implementa las reglas del Acta Fundacional (Sección 2) y la issue #19:
 
 from __future__ import annotations
 
-import os
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, TextIO, Union
 
+from app.features.dataset import storage
 from app.features.dataset.csv_validator import (
     CSVValidationResult,
     MatchRecord,
@@ -154,13 +154,12 @@ def _coerce_match_tuple(item: Any) -> tuple[str, str, int, int]:
 def _resolve_dataset_csv_paths(dataset: Any) -> list[Path]:
     """Obtiene todas las rutas a ficheros CSV asociados a un dataset."""
     paths: list[Path] = []
-    working_dir = os.getenv("WORKING_DIR", "")
     user_id = getattr(dataset, "user_id", None)
     dataset_id = getattr(dataset, "id", None)
 
     base_upload_dir: Path | None = None
     if user_id is not None and dataset_id is not None:
-        base_upload_dir = Path(working_dir) / "uploads" / f"user_{user_id}" / f"dataset_{dataset_id}"
+        base_upload_dir = Path(storage.files_folder(dataset))
 
     file_objs: list[Any] = []
     if hasattr(dataset, "files") and callable(dataset.files):

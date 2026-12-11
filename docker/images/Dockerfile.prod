@@ -38,6 +38,7 @@ RUN apt-get update \
 
 # Lets the 11.8 client talk to the MariaDB 10.7.4 server, which has no TLS (#51).
 COPY docker/mariadb/client.cnf /etc/mysql/conf.d/futbolhub-client.cnf
+COPY --chmod=0755 docker/mariadb/mariadb-tls.sh /usr/local/bin/mariadb
 
 COPY --from=builder /opt/venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"

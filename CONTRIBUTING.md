@@ -8,6 +8,13 @@ fundacional ([docs/](docs/)).
 
 **Índice**
 
+**Protección de ramas (#56):** tras integrar #53/#54, se exigirán los cuatro
+checks en el SHA que se publique en `trunk` y `main`, también al administrador,
+sin force-push ni borrado. La revisión sigue en la issue. El procedimiento
+para probar un merge antes de publicarlo y la configuración que debe aplicar
+Juan están en [Protección de ramas](docs/proteger-ramas.md). La regla real en
+GitHub requiere configuración de administrador; este texto no la activa.
+
 1. [Checklist de revisión de código](#1-checklist-de-revisión-de-código)
 2. [Guía de diseño de pruebas](#2-guía-de-diseño-de-pruebas)
 3. [Tipos de pruebas](#3-tipos-de-pruebas-cuándo-usar-cada-una)
@@ -270,8 +277,15 @@ def test_upload_csv_invalido_devuelve_400(test_client):
 - **Requisitos:** Docker levantado con
   `docker compose -f docker/docker-compose.dev.yml up`.
 - **Ejecución:** `rosemary selenium` o `rosemary test dataset --e2e`.
-- **Importante:** Se ejecutan en local antes de integrar, **no** en el CI de
-  GitHub Actions.
+- **En el CI:** `CI_selenium.yml` las ejecuta en cada push (issue #53). Migra
+  y siembra una MariaDB, arranca la app en el runner y usa un Chrome como
+  servicio (`selenium/standalone-chrome`) a través de `SELENIUM_GRID_URL` y
+  `SELENIUM_TARGET_URL`; las pruebas no cambian. Si una falla, el workflow sube
+  el artefacto `selenium-artifacts` con la captura y el HTML de cada prueba
+  fallida (`tests/selenium_support.py`) y el log de la app (`app.log`).
+- **Importante:** `CI_pytest.yml` sigue dejándolas fuera (`--ignore-glob`): si
+  tocas la interfaz, el check que las cubre es **Selenium**, no Pytest. En local,
+  antes de integrar, `rosemary selenium` o `rosemary test dataset --e2e`.
 
 ### Resumen rápido
 
@@ -281,7 +295,7 @@ def test_upload_csv_invalido_devuelve_400(test_client):
 | repository    | `rosemary test --repository`       | Sí            | Sí                 | Sí*            |
 | service       | `rosemary test --service`          | Sí            | Sí                 | Sí*            |
 | integration   | `rosemary test --integration`      | Sí            | Sí                 | Sí*            |
-| e2e           | `rosemary test --e2e`              | Sí            | Sí (Selenium Grid) | No (local)     |
+| e2e           | `rosemary test --e2e`              | Sí            | Sí (Selenium Grid) | Sí (`CI_selenium.yml`) |
 
 > \* **Nota sobre CI:** `CI_pytest.yml` corre actualmente en `main`. A partir de la issue #6
 > se ejecutará automáticamente en todas las ramas de tarea y `trunk`. Hasta entonces,
@@ -296,6 +310,19 @@ Para ejecutar solo los tests de una feature:
 rosemary test dataset          # unit + repo + service + integration de dataset
 rosemary test dataset --unit   # solo unitarios de dataset
 ```
+
+### Pruebas de carga (Locust)
+
+Para lanzar las pruebas de carga de FutbolHub en local (con la app arrancada y sembrada con `rosemary db:seed`):
+
+```bash
+rosemary locust                # todas las features en http://localhost:8089
+rosemary locust explore        # solo Explore (filtros y URLs compartibles)
+rosemary locust dataset        # solo Datasets (página, descarga y subida CSV/ZIP)
+rosemary locust:stop           # detiene Locust
+```
+
+El workflow `.github/workflows/CI_load.yml` ejecuta un smoke test semanal y bajo demanda (`workflow_dispatch`) comprobando umbrales de fallos y latencia `p95` mediante `scripts/check_locust_thresholds.py`. Más detalle en [`docs/pruebas-de-carga.md`](docs/pruebas-de-carga.md).
 
 ---
 
@@ -317,6 +344,30 @@ rosemary coverage --html
 # Cobertura solo de tests unitarios
 rosemary coverage --unit
 ```
+
+`rosemary coverage` necesita la base de datos de pruebas para los tests de
+repositorio, servicio e integración. Para medir exactamente lo mismo que el CI:
+
+```bash
+pytest app/features tests --ignore-glob='*selenium*' --cov=app --cov-report=term
+```
+
+### Cobertura en el CI
+
+El job de **Pytest** (`CI_pytest.yml`) ejecuta `app/features` y `tests/` con
+cobertura en cada push, en cualquier rama:
+
+- El porcentaje total y los ficheros que no están cubiertos del todo, de menos a
+  más cubierto, salen en el **resumen del job** (pestaña *Summary* de la
+  ejecución en *Actions*).
+- El informe completo se publica como artefacto `coverage-xml`
+  (`coverage.xml`).
+- El job **falla si la cobertura total baja del mínimo** `COVERAGE_FLOOR`
+  (93 %: la de `trunk` al fijarlo, 93,79 %, redondeada hacia abajo). Si una
+  rama lo baja, se añaden pruebas en la rama; el mínimo solo se cambia con una
+  issue que lo justifique, y si la cobertura sube se puede subir con él.
+- La cobertura mide el código de `app/` sin sus pruebas (`[tool.coverage.run]`
+  en `pyproject.toml`).
 
 ### Cómo interpretarla en la revisión
 

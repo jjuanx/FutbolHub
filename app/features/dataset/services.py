@@ -7,6 +7,7 @@ import stat
 import uuid
 import zipfile
 import zlib
+from collections import Counter
 from datetime import datetime
 from io import BytesIO
 from typing import Optional
@@ -16,7 +17,9 @@ from splent_framework.services.BaseService import BaseService
 from sqlalchemy.exc import IntegrityError
 
 from app.features.auth.services import AuthenticationService
+from app.features.dataset import storage
 from app.features.dataset.csv_validator import validate_results_csv, validate_results_files
+from app.features.dataset.github_import import GitHubImportError, fetch_repository_zip, parse_source
 from app.features.dataset.models import (
     Author,
     BaseDataset,
@@ -49,6 +52,30 @@ from app.features.resultsfile.models import ResultsFile
 
 logger = logging.getLogger(__name__)
 
+# Messages of a "partial" upload (#61): the dataset is saved in the hub but not published in Zenodo/Fakenodo.
+# They never carry the text of the exception, which can include the URL with the access token (#38).
+PARTIAL_CONCEPT_MESSAGE = (
+    "The dataset was saved, but its Zenodo concept is invalid or already in use, so it was not published"
+)
+PARTIAL_PUBLISH_MESSAGE = "The dataset was saved, but it could not be published in Zenodo"
+
+
+def _discard_draft(zenodo, deposition_id, dataset_id) -> None:
+    """Delete a deposition that will not be published, so no orphan draft stays in Zenodo/Fakenodo (#61).
+
+    Best effort: the upload already failed, so a failure here is only logged (by type, see #38).
+    """
+    try:
+        zenodo.delete_deposition(deposition_id)
+    except Exception as exc:
+        logger.error(
+            "The draft deposition %s of dataset %s could not be deleted (%s)",
+            deposition_id,
+            dataset_id,
+            type(exc).__name__,
+        )
+
+
 # What an owner can edit (#37). The football fields only apply to football datasets.
 EDITABLE_METADATA_FIELDS = ("title", "description", "publication_type", "publication_doi", "tags")
 EDITABLE_FOOTBALL_FIELDS = ("competition", "country", "data_source")
@@ -73,6 +100,7 @@ MAX_ZIP_SIZE = 20 * 1024 * 1024  # the uploaded archive
 MAX_ZIP_ENTRIES = 100  # entries of any kind, directories included
 MAX_ZIP_CSV_SIZE = 10 * 1024 * 1024  # one decompressed CSV (the same limit as a direct upload)
 MAX_ZIP_UNCOMPRESSED_SIZE = 50 * 1024 * 1024  # all the CSV files together, decompressed
+MAX_GITHUB_ENTRIES = 10000  # a repository has many more files than a ZIP of CSV files; only the CSV are read
 
 
 class ZenodoUpdateError(Exception):
@@ -80,12 +108,45 @@ class ZenodoUpdateError(Exception):
 
 
 class ZipUploadError(Exception):
-    """The ZIP cannot be accepted. ``errors`` carries the details of the invalid CSV files, when that is the cause."""
+    """The ZIP cannot be accepted.
 
-    def __init__(self, message: str, errors: list | None = None):
+    ``errors`` carries the details of the invalid CSV files and ``report`` (#32) what happened to each file.
+    """
+
+    def __init__(self, message: str, errors: list | None = None, report: list | None = None):
         super().__init__(message)
         self.message = message
         self.errors = errors
+        self.report = report
+
+
+def _report_entry(file: str, status: str, reason: str = "", details: list | None = None) -> dict:
+    """One line of the import report (#32): ``status`` is imported, skipped, rejected or not_imported."""
+    entry = {"file": file, "status": status, "reason": reason}
+    if details:
+        entry["details"] = details
+    return entry
+
+
+def _rejected_report(report: list, reasons: dict) -> list:
+    """The report when saving fails: the files in ``reasons`` (path: reason) are rejected, the rest not imported."""
+    for item in report:
+        if item["file"] in reasons:
+            item["status"], item["reason"] = "rejected", reasons[item["file"]]
+        elif item["status"] == "imported":
+            item["status"], item["reason"] = "not_imported", "Not imported: the ZIP is rejected as a whole"
+    return report
+
+
+def _problems_message(problems: dict) -> str:
+    """The message of a rejected ZIP: the first kind of problem found, with its first file."""
+    if "unsafe" in problems:
+        return f"The ZIP contains an unsafe path: {problems['unsafe']!r}"
+    if "link" in problems:
+        return f"The ZIP contains a symbolic link: {problems['link']!r}"
+    if "corrupt" in problems:
+        return f"The ZIP is corrupt or uses an unsupported format: {problems['corrupt']!r}"
+    return "The ZIP contains CSV files that are not valid"
 
 
 def _is_unsafe_zip_path(name: str) -> bool:
@@ -136,8 +197,7 @@ class DataSetService(BaseService):
         current_user = AuthenticationService().get_authenticated_user()
         source_dir = current_user.temp_folder()
 
-        working_dir = os.getenv("WORKING_DIR", "")
-        dest_dir = os.path.join(working_dir, "uploads", f"user_{current_user.id}", f"dataset_{dataset.id}")
+        dest_dir = storage.version_folder(dataset, current_user.id)
 
         os.makedirs(dest_dir, exist_ok=True)
 
@@ -157,6 +217,34 @@ class DataSetService(BaseService):
 
     def get_unsynchronized(self, current_user_id: int) -> DataSet:
         return self.repository.get_unsynchronized(current_user_id)
+
+    @staticmethod
+    def football_view(dataset) -> dict:
+        """What the football block of the dataset page shows (#20): the standings and the matches by round.
+
+        The matches are read from the CSV files of the dataset. If they
+        cannot be read, the page still opens and says so instead of the standings.
+        """
+        from app.features.dataset.standings import calculate_standings, extract_matches_from_sources
+
+        try:
+            matches = extract_matches_from_sources(dataset)
+        except (ValueError, TypeError, OSError) as exc:
+            logger.error("The results of dataset %s could not be read (%s)", dataset.id, type(exc).__name__)
+            return {"standings": [], "rounds": [], "matches": 0, "error": "The results files could not be read"}
+
+        rounds: dict[int, list] = {}
+        for match in matches:
+            rounds.setdefault(match.jornada, []).append(match)
+        return {
+            "standings": calculate_standings(matches),
+            "rounds": [
+                (jornada, sorted(rounds[jornada], key=lambda m: (m.fecha, m.local.casefold())))
+                for jornada in sorted(rounds)
+            ],
+            "matches": len(matches),
+            "error": None,
+        }
 
     def get_unsynchronized_dataset(self, current_user_id: int, dataset_id: int) -> DataSet:
         return self.repository.get_unsynchronized_dataset(current_user_id, dataset_id)
@@ -412,29 +500,53 @@ class DataSetService(BaseService):
         slip), when it exceeds the limits (zip bomb) or when any CSV is not valid. Entries are never
         extracted by their path: each CSV is read in memory, limited while it is read, and written under
         its own base name.
+
+        The result carries a ``report`` (#32): one entry per file of the archive, with what happened to it.
         """
         content = file.read(MAX_ZIP_SIZE + 1) if file else b""
         if len(content) > MAX_ZIP_SIZE:
             return self._zip_error(f"The ZIP file is too large: at most {MAX_ZIP_SIZE // (1024 * 1024)} MB")
         try:
-            csv_files, skipped = self._read_zip_csv_files(content)
+            csv_files, report = self._read_zip_csv_files(content)
         except ZipUploadError as exc:
-            return self._zip_error(exc.message, exc.errors)
+            return self._zip_error(exc.message, exc.errors, exc.report)
+        return self._store_csv_files(csv_files, report, current_user)
 
+    def import_github_repository(self, url, branch, folder, current_user) -> dict:
+        """Import the CSV files of a public GitHub repository into the user's temp folder (#31).
+
+        The repository is downloaded as a ZIP and goes through the same treatment as an uploaded one (the
+        limits against zip slip and zip bomb, the validation of every CSV and the all-or-nothing rule).
+        ``branch`` and ``folder`` are optional; only the CSV files under ``folder`` are taken. The result carries
+        the same ``report`` (#32) as an uploaded ZIP, with the paths inside the repository.
+        """
+        try:
+            source = parse_source(url, branch, folder)
+            content = fetch_repository_zip(source)
+        except GitHubImportError as exc:
+            return {"status": "error", "code": exc.code, "message": exc.message}
+        try:
+            csv_files, report = self._read_zip_csv_files(content, scope=source.folder)
+        except ZipUploadError as exc:
+            return self._zip_error(exc.message, exc.errors, exc.report)
+        return self._store_csv_files(csv_files, report, current_user)
+
+    def _store_csv_files(self, csv_files, report, current_user) -> dict:
+        """Save the validated ``(base name, bytes, path)`` CSV files under their own names, all or none."""
         temp_folder = current_user.temp_folder()
         names: list[str] = []
-        for base_name, _data in csv_files:
+        for base_name, _data, path in csv_files:
             candidate = _free_name(temp_folder, base_name, set(names))
             if len(candidate) > MAX_CSV_FILENAME_LENGTH:
-                return self._zip_error(
-                    f"The file name is too long: {base_name} (at most {MAX_CSV_FILENAME_LENGTH} characters)"
-                )
+                message = f"The file name is too long: {base_name} (at most {MAX_CSV_FILENAME_LENGTH} characters)"
+                reasons = {path: "The file name is too long"}
+                return self._zip_error(message, None, _rejected_report(report, reasons))
             names.append(candidate)
 
         os.makedirs(temp_folder, exist_ok=True)
         written: list[str] = []
         try:
-            for name, (_base, data) in zip(names, csv_files):
+            for name, (_base, data, _path) in zip(names, csv_files):
                 written.append(name)
                 with open(os.path.join(temp_folder, name), "wb") as target:
                     target.write(data)
@@ -447,24 +559,45 @@ class DataSetService(BaseService):
                     pass
             return {"status": "error", "code": 500, "message": "The files could not be saved"}
 
+        for name, item in zip(names, [item for item in report if item["status"] == "imported"]):
+            item["stored_as"] = name
         return {
             "status": "ok",
             "code": 200,
             "message": f"{len(names)} CSV file(s) uploaded and validated successfully",
             "filenames": names,
-            "skipped": skipped,
+            "skipped": [item["file"] for item in report if item["status"] == "skipped"],
+            "report": report,
         }
 
     @staticmethod
-    def _zip_error(message: str, errors: list | None = None) -> dict:
+    def _zip_error(message: str, errors: list | None = None, report: list | None = None) -> dict:
         result = {"status": "error", "code": 400, "message": message}
         if errors:
             result["errors"] = errors
+        if report:
+            result["report"] = report
         return result
 
     @staticmethod
-    def _read_zip_csv_files(content: bytes) -> tuple[list[tuple[str, bytes]], list[str]]:
-        """The ``(base name, bytes)`` of every valid CSV in the archive, and the names of the skipped entries."""
+    def _read_zip_csv_files(
+        content: bytes, scope: str | None = None
+    ) -> tuple[list[tuple[str, bytes, str]], list[dict]]:
+        """The ``(base name, bytes, path)`` of every valid CSV in the archive, and the report of all its files.
+
+        The report (#32) has one entry per file, in the order of the archive: ``imported``, ``skipped`` (it
+        is not a CSV and is ignored) or ``rejected`` with the reason. A rejected file rejects the whole ZIP:
+        the error then carries the report, where the valid files show as ``not_imported``. Problems of the
+        archive itself (not a ZIP, too many entries, zip bomb) have no file to blame and carry no report.
+
+        ``scope`` is for the ZIP of a GitHub repository (#31): its only root directory (``<repo>-<branch>/``)
+        is dropped from the paths and just the entries under ``scope`` (a folder of the repository, ``""`` for
+        all of it) are read and reported. The files that are not CSV are not listed, since a repository has
+        many. An unsafe path rejects the repository wherever it is.
+        """
+        in_repository = scope is not None
+        max_entries = MAX_GITHUB_ENTRIES if in_repository else MAX_ZIP_ENTRIES
+        prefix = f"{scope}/" if scope else ""
         try:
             archive = zipfile.ZipFile(BytesIO(content))
         except zipfile.BadZipFile:
@@ -472,29 +605,42 @@ class DataSetService(BaseService):
 
         with archive:
             entries = archive.infolist()
-            if len(entries) > MAX_ZIP_ENTRIES:
-                raise ZipUploadError(f"The ZIP has too many files: at most {MAX_ZIP_ENTRIES}")
+            if len(entries) > max_entries:
+                raise ZipUploadError(f"The ZIP has too many files: at most {max_entries}")
             if any(entry.flag_bits & 0x1 for entry in entries):
                 raise ZipUploadError("Encrypted ZIP files are not supported")
 
-            csv_files: list[tuple[str, bytes]] = []
-            skipped: list[str] = []
+            csv_files: list[tuple[str, bytes, str]] = []
+            report: list[dict] = []
             errors: list[dict] = []
+            problems: dict[str, str] = {}  # the first file of each kind of problem, for the message
+            csv_count = 0  # every CSV found, valid or not, to limit how many are taken
             total = 0
             for entry in entries:
+                path = entry.filename
+                if in_repository:
+                    path = path.split("/", 1)[1] if "/" in path else path
                 if _is_unsafe_zip_path(entry.filename.rstrip("/")):
-                    raise ZipUploadError(f"The ZIP contains an unsafe path: {entry.filename!r}")
-                if entry.is_dir():
+                    report.append(_report_entry(path, "rejected", "Unsafe path: it would leave the folder (zip slip)"))
+                    problems.setdefault("unsafe", path)
+                    continue
+                if entry.is_dir() or (in_repository and not path.startswith(prefix)):
                     continue
                 if stat.S_ISLNK(entry.external_attr >> 16):
-                    raise ZipUploadError(f"The ZIP contains a symbolic link: {entry.filename!r}")
+                    report.append(_report_entry(path, "rejected", "Symbolic links are not accepted"))
+                    problems.setdefault("link", path)
+                    continue
 
-                base_name = posixpath.basename(entry.filename)
-                if entry.filename.split("/", 1)[0] == "__MACOSX" or base_name.startswith("."):
+                base_name = posixpath.basename(path)
+                if path.split("/", 1)[0] == "__MACOSX" or base_name.startswith("."):
                     continue  # metadata that Finder and other tools add, not part of the data
                 if not base_name.lower().endswith(".csv"):
-                    skipped.append(entry.filename)
+                    if not in_repository:
+                        report.append(_report_entry(path, "skipped", "Not a CSV file: ignored"))
                     continue
+                csv_count += 1
+                if csv_count > MAX_ZIP_ENTRIES:
+                    raise ZipUploadError(f"There are too many CSV files: at most {MAX_ZIP_ENTRIES}")
 
                 # The size in the header is only what the archive claims: the limits apply to what is read.
                 if entry.file_size > MAX_ZIP_CSV_SIZE or total + entry.file_size > MAX_ZIP_UNCOMPRESSED_SIZE:
@@ -504,25 +650,38 @@ class DataSetService(BaseService):
                         data = source.read(MAX_ZIP_CSV_SIZE + 1)
                 except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError):
                     # Corrupt data, a wrong CRC or size in the header, or a compression that is not supported.
-                    raise ZipUploadError(f"The ZIP is corrupt or uses an unsupported format: {entry.filename!r}")
+                    report.append(_report_entry(path, "rejected", "Corrupt data or unsupported compression"))
+                    problems.setdefault("corrupt", path)
+                    continue
                 total += len(data)
                 if len(data) > MAX_ZIP_CSV_SIZE or total > MAX_ZIP_UNCOMPRESSED_SIZE:
                     raise ZipUploadError("The ZIP is too large once decompressed")
 
                 validation = validate_results_csv(data)
                 if not validation.is_valid:
-                    errors.extend(
-                        {"file": entry.filename, "row": e.row, "column": e.column, "message": e.message}
-                        for e in validation.detailed_errors
-                    )
+                    details = [
+                        {"row": e.row, "column": e.column, "message": e.message} for e in validation.detailed_errors
+                    ]
+                    errors.extend({"file": path, **detail} for detail in details)
+                    reason = f"Not a valid results CSV: {len(details)} error(s)"
+                    report.append(_report_entry(path, "rejected", reason, details))
+                    problems.setdefault("invalid", path)
                     continue
-                csv_files.append((base_name, data))
+                report.append(_report_entry(path, "imported"))
+                csv_files.append((base_name, data, path))
 
-            if errors:
-                raise ZipUploadError("The ZIP contains CSV files that are not valid", errors)
+            if problems:
+                for item in report:
+                    if item["status"] == "imported":
+                        item["status"] = "not_imported"
+                        item["reason"] = "Not imported: the ZIP is rejected as a whole"
+                raise ZipUploadError(_problems_message(problems), errors or None, report)
             if not csv_files:
-                raise ZipUploadError("The ZIP does not contain any CSV file")
-            return csv_files, skipped
+                message = "The ZIP does not contain any CSV file"
+                if in_repository:
+                    message = f"No CSV file found in {'the folder ' + scope if scope else 'the repository'}"
+                raise ZipUploadError(message, report=report)
+            return csv_files, report
 
     def upload_football_dataset(self, form, current_user) -> dict:
         """Create a football dataset from the CSV files in the user's temp folder (#18).
@@ -530,7 +689,7 @@ class DataSetService(BaseService):
         The files are validated together with the season of the form. Every error carries its file and
         row, so the user can fix it. The metrics (matches and teams) are computed from the files, and the
         number of teams of the form must agree with them. Returns the same kind of result dict as
-        ``upload_dataset``. Nothing is sent to Zenodo yet: that is the synchronization of #24.
+        ``upload_dataset``. Then it is published in Zenodo/Fakenodo with its CSV files (#24).
         """
         temp_folder = current_user.temp_folder()
         filenames = [entry.filename.data for entry in form.results_files]
@@ -599,15 +758,60 @@ class DataSetService(BaseService):
             logger.exception("Exception while creating the football dataset: %s", exc)
             return {"status": "error", "code": 500, "message": "The dataset could not be created"}
 
-        dest_dir = os.path.join(
-            os.getenv("WORKING_DIR", ""), "uploads", f"user_{current_user.id}", f"dataset_{dataset.id}"
-        )
+        dest_dir = storage.version_folder(dataset, current_user.id)
         os.makedirs(dest_dir, exist_ok=True)
         for name in filenames:
             shutil.move(os.path.join(temp_folder, name), dest_dir)
         shutil.rmtree(temp_folder, ignore_errors=True)
 
-        return {"status": "ok", "code": 200, "message": "Everything works!", "dataset_id": dataset.id}
+        return self._publish_football_dataset(dataset, filenames, dest_dir)
+
+    def _publish_football_dataset(self, dataset: FootballDataSet, filenames: list, folder: str) -> dict:
+        """Publish a new football dataset in Zenodo/Fakenodo with its CSV files and keep its DOI (#24).
+
+        Same steps as the UVL upload: create the deposition, store its id and concept, upload the files,
+        publish and store the DOI. Also best effort: if the deposition cannot be created, the dataset stays
+        local (unsynchronized) and the upload still succeeds; a failure once the deposition exists is
+        reported as ``partial``. Errors are logged by type only, because their text can carry the URL with
+        the access token (#38).
+        """
+        from app.features.zenodo.services import ZenodoService
+
+        ok = {"status": "ok", "code": 200, "message": "Everything works!", "dataset_id": dataset.id}
+        zenodo = ZenodoService()
+        try:
+            deposition = zenodo.create_new_deposition(dataset) or {}
+        except Exception as exc:
+            logger.error("The deposition of dataset %s could not be created (%s)", dataset.id, type(exc).__name__)
+            return ok
+        if not deposition.get("conceptrecid"):
+            return ok
+
+        deposition_id = deposition.get("id")
+        try:
+            self.update_dsmetadata(
+                dataset.ds_meta_data_id, deposition_id=deposition_id, concept_rec_id=int(deposition["conceptrecid"])
+            )
+        except (ValueError, IntegrityError) as exc:
+            self.dsmetadata_repository.session.rollback()
+            logger.error("The concept of dataset %s could not be stored (%s)", dataset.id, type(exc).__name__)
+            _discard_draft(zenodo, deposition_id, dataset.id)
+            return {"status": "partial", "code": 200, "message": PARTIAL_CONCEPT_MESSAGE, "dataset_id": dataset.id}
+
+        try:
+            for name in filenames:
+                zenodo.upload_dataset_file(deposition_id, os.path.join(folder, name), name)
+            zenodo.publish_deposition(deposition_id)
+            published = zenodo.get_deposition(deposition_id)
+            self.update_dsmetadata(
+                dataset.ds_meta_data_id,
+                dataset_doi=published.get("doi"),
+                dataset_concept_doi=published.get("conceptdoi"),
+            )
+        except Exception as exc:
+            logger.error("Dataset %s could not be published (%s)", dataset.id, type(exc).__name__)
+            return {"status": "partial", "code": 200, "message": PARTIAL_PUBLISH_MESSAGE, "dataset_id": dataset.id}
+        return ok
 
     def delete_temp_file(self, filename: str, current_user) -> dict:
         """Remove a previously-uploaded UVL from the user's temp folder."""
@@ -645,7 +849,8 @@ class DataSetService(BaseService):
         try:
             zenodo_data = zenodo.create_new_deposition(dataset) or {}
         except Exception as exc:
-            logger.exception("Exception while creating deposition in Zenodo: %s", exc)
+            # Only the type: the text (and the traceback) can carry the URL with the token (#61).
+            logger.error("The deposition of dataset %s could not be created (%s)", dataset.id, type(exc).__name__)
 
         if zenodo_data.get("conceptrecid"):
             deposition_id = zenodo_data.get("id")
@@ -660,9 +865,9 @@ class DataSetService(BaseService):
                 # Not a number, or already stored (Fakenodo restarts its ids when its store is cleared).
                 # Keep the dataset local and do not publish a deposition that cannot be tracked.
                 self.dsmetadata_repository.session.rollback()
-                logger.exception("Exception while storing the Zenodo concept: %s", exc)
-                msg = "the dataset was saved, but its Zenodo concept is invalid or already in use"
-                return {"status": "partial", "code": 200, "message": msg}
+                logger.error("The concept of dataset %s could not be stored (%s)", dataset.id, type(exc).__name__)
+                _discard_draft(zenodo, deposition_id, dataset.id)
+                return {"status": "partial", "code": 200, "message": PARTIAL_CONCEPT_MESSAGE}
             try:
                 for feature_model in dataset.feature_models:
                     zenodo.upload_file(dataset, deposition_id, feature_model)
@@ -674,9 +879,10 @@ class DataSetService(BaseService):
                     dataset_concept_doi=deposition.get("conceptdoi"),
                 )
             except Exception as exc:
-                msg = f"could not upload feature models to Zenodo and update DOI: {exc}"
-                # The local dataset already exists; surface a 200 with a warning.
-                return {"status": "partial", "code": 200, "message": msg}
+                # The local dataset already exists and keeps its deposition, so it can be published later.
+                # Only the type of the error is logged: its text can carry the URL with the token (#38).
+                logger.error("Dataset %s could not be published (%s)", dataset.id, type(exc).__name__)
+                return {"status": "partial", "code": 200, "message": PARTIAL_PUBLISH_MESSAGE}
 
         # ── Clean up the user's temp folder ─────────────────────────────
         temp_path = current_user.temp_folder()
@@ -686,9 +892,12 @@ class DataSetService(BaseService):
         return {"status": "ok", "code": 200, "message": "Everything works!"}
 
     def build_download_archive(self, dataset: DataSet) -> tuple[str, str]:
-        """Zip the dataset's uploaded files and return ``(zip_path, filename)``.
+        """Zip the dataset's uploaded files and return ``(tmp_dir, filename)``.
 
-        ``zip_path`` lives under a fresh tempdir; the caller is responsible for
+        A football dataset (#22) is zipped with its original CSV files only; any other file in its
+        folder is left out. A UVL dataset keeps every uploaded file.
+
+        ``tmp_dir`` is a fresh tempdir holding the zip; the caller is responsible for
         sending it (usually via ``send_from_directory``) — Linux keeps the
         inode alive until the response stream drains, so the tempdir can be
         left to OS cleanup.
@@ -696,15 +905,17 @@ class DataSetService(BaseService):
         import tempfile
         from zipfile import ZipFile
 
-        working_dir = os.getenv("WORKING_DIR", "")
-        source_dir = os.path.join(working_dir, "uploads", f"user_{dataset.user_id}", f"dataset_{dataset.id}")
+        source_dir = storage.files_folder(dataset)
         tmp_dir = tempfile.mkdtemp()
         zip_name = f"dataset_{dataset.id}.zip"
         zip_path = os.path.join(tmp_dir, zip_name)
 
+        only_csv = isinstance(dataset, FootballDataSet)
         with ZipFile(zip_path, "w") as zipf:
             for subdir, _dirs, files in os.walk(source_dir):
                 for filename in files:
+                    if only_csv and not filename.lower().endswith(".csv"):
+                        continue
                     full_path = os.path.join(subdir, filename)
                     relative_path = os.path.relpath(full_path, source_dir)
                     zipf.write(full_path, arcname=os.path.join(zip_name[:-4], relative_path))
@@ -754,6 +965,9 @@ class DSMetaDataService(BaseService):
     def filter_by_doi(self, doi: str) -> Optional[DSMetaData]:
         return self.repository.filter_by_doi(doi)
 
+    def latest_by_concept_doi(self, concept_doi: str) -> Optional[DSMetaData]:
+        return self.repository.latest_by_concept_doi(concept_doi)
+
 
 class DSViewRecordService(BaseService):
     def __init__(self):
@@ -777,6 +991,26 @@ class DSViewRecordService(BaseService):
             self.create_new_record(dataset=dataset, user_cookie=user_cookie)
 
         return user_cookie
+
+
+def summarise_by_month(dates: list[datetime]) -> dict:
+    """Total and per-month counts of record dates, as ``{"total": n, "by_month": {"YYYY-MM": n}}``."""
+    by_month = Counter(date.strftime("%Y-%m") for date in dates)
+    return {"total": len(dates), "by_month": dict(sorted(by_month.items()))}
+
+
+class DSStatsService:
+    """Totals and monthly breakdown of the unique downloads and visits of one dataset (#44)."""
+
+    def __init__(self):
+        self.download_repository = DSDownloadRecordRepository()
+        self.view_repository = DSViewRecordRepository()
+
+    def get_stats(self, dataset_id: int) -> dict:
+        return {
+            "downloads": summarise_by_month(self.download_repository.download_dates_by_dataset(dataset_id)),
+            "views": summarise_by_month(self.view_repository.view_dates_by_dataset(dataset_id)),
+        }
 
 
 class DOIMappingService(BaseService):

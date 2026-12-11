@@ -21,10 +21,8 @@ features = [
 ]
 features_dev = [
     "fakenodo",
-    "webhook",
 ]
-# Render handles production deployments; the legacy deployment webhook is
-# retained only in development/testing for its existing test suite.
+# Render handles production deployments through CD_render.yml.
 features_prod = []
 
 # --------------------
@@ -62,3 +60,8 @@ markers = [
     "e2e: browser-driven end-to-end tests (requires the selenium grid)",
     "load: locust load tests (run via `rosemary locust`)",
 ]
+
+[tool.coverage.run]
+# What the coverage of the CI measures (#54): the application code, not its tests.
+source = ["app"]
+omit = ["*/tests/*"]

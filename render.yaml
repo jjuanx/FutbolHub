@@ -35,3 +35,5 @@ services:
         sync: false
       - key: MARIADB_PASSWORD
         sync: false
+      - key: MARIADB_TLS_MODE
+        sync: false

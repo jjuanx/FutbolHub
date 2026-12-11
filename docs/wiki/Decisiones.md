@@ -1,5 +1,79 @@
 # Decisiones del Equipo — FutbolHub
 
+### 10/12/2026 — Propuesta de TLS verificado por entorno (#52)
+
+- Se prepara `MARIADB_TLS_MODE=verify_identity` para coordinar PyMySQL y el
+  cliente CLI de las imágenes. Exige CA confiable, nombre correcto y TLS;
+  PyMySQL 1.1.1 rechaza la ausencia de SSL antes de enviar autenticación.
+- El modo predeterminado conserva el desarrollo local sin TLS. No se
+  modifican automáticamente las variables ni el despliegue de Render.
+- Validación local: 20 casos TLS; suite sin Selenium 1116 correctas y
+  cobertura 97,35 %. Imagen Render con migraciones `004` y salud HTTP 200
+  sobre una base de ensayo cifrada. No se usan coordenadas de producción.
+- Pendientes: sesión autenticada de filess.io, revisión, CI y activación
+  coordinada en producción. La versión real aportada por Manuel (11.6.2)
+  no se confunde con la 10.7.4 del ensayo. Véase [TLS](../database-tls.md).
+
+### 04/12/2026 — Propuesta de CI obligatorio y protección de ramas (#56)
+
+- El CD exigirá Commits, Lint, Pytest y Selenium para el mismo SHA de main;
+  si Selenium falta o no está verde, no se envía el hook.
+- Configuración propuesta para trunk/main: cuatro checks de GitHub Actions,
+  también para administradores, sin force-push ni borrado; revisión en issues
+  y merges de EGCFlow conservados. Se prueba el SHA de merge antes de publicarlo.
+- **Estado:** código y JSON preparados, 52 tests de scripts correctos.
+  Juan aprueba `51bbe5f` el 09/12. Se incorpora `trunk` (`09dcd86`),
+  con #53 y #54 ya integradas; se conserva en CONTRIBUTING tanto la
+  cobertura de #54 como la política de #56. Pendiente del CI de esta
+  combinación antes de integrar, y de aplicación/ensayo remoto por Juan como
+  administrador. La cuenta actual no tiene ese permiso. Véase la
+  [política y procedimiento](../proteger-ramas.md).
+
+### 04/12/2026 — Propuesta de sección de tendencias en portada (#46)
+
+- Se utiliza el servicio de #45 para mostrar los cinco datasets con más
+  descargas únicas en 7/30 días, con título, autor y ambas métricas del periodo.
+- Selector GET, enlaces relativos, texto escapado y mensaje sin descargas.
+  Las pruebas anteriores se limitan a la sección que verifican.
+- **Estado:** #45 aprobada e integrada en `e1c70e3` el 08/12/2026.
+  Esta rama incorpora esa integración, el workflow Selenium de #53
+  y la retirada del CD de #58 (`1e28944`).
+  Validación inicial: 18 casos sin Selenium y 1 e2e en Chrome local.
+  Tras #58 son 20 casos sin Selenium (17 HTTP y 3 de servicio).
+  Juan aprueba #46 sobre `401c4f3` el 09/12/2026. Se incorpora `trunk`
+  con #10 (`7c6e2d2`), sin conflictos; pendiente del CI de la combinación
+  antes de integrar.
+  Véase la [guía de la portada](../portada-tendencias.md).
+
+### 04/12/2026 — Retirada completa del CD heredado (#58)
+
+- Se retiran la feature de despliegue, su imagen/Compose, scripts exclusivos
+  y token. Los Compose alternativos pasan a construcción local manual sin
+  Watchtower; Render continúa siendo la plataforma de producción del equipo.
+- Se mantiene intacta la migración histórica `001` y su tabla residual inerte,
+  sin modelo ni endpoint. Se conservan el SDK/socket Docker para Rosemary y
+  los registros históricos de #7, identificados como tales.
+- **Estado:** aprobada por Juan María el 08/12/2026 sobre `e720f15`.
+  Actualizada con `trunk` (`e1c70e3`); conflictos de documentación resueltos
+  conservando la entrega 0.2.0 y el ranking. Pendiente del CI de la
+  combinación antes de integrar. Véase la
+  [decisión detallada](../decisiones/2026-12-04-retirada-cd-heredado.md).
+
+### 04/12/2026 — Ranking de datasets en tendencia (#45; aprobado el 08/12)
+
+- **Decisión de Manuel, aprobada por Juan María el 08/12/2026:** ordenar datasets publicados de ambos tipos por
+  descargas o visitas registradas en ventanas móviles de 7/30 días UTC,
+  límites inclusivos y desempate por id ascendente. Se mantiene la semántica
+  de registros únicos usada por #43/#44, con ambas métricas en cada resultado.
+- Las métricas se agregan en SQL por separado antes de unirlas. Metadatos y
+  autores se precargan para la portada de #46. Se usan módulos separados para
+  facilitar la integración de #43 y #44.
+- **Validación:** 30 pruebas locales y 100 % de cobertura del código nuevo.
+  Revisión favorable sobre `dd8c113`; actualizada con `trunk` (`32c3aef`)
+  el 08/12/2026, sin conflictos y pendiente del CI de la combinación antes
+  de integrar. Véase la
+  [interfaz y criterios del ranking](../ranking-tendencias.md).
+
 ### 29/11/2026 — Conexión configurable del hub con Fakenodo (#29)
 
 - **Propuesta de Manuel:** resolver cliente y enlaces de registro desde
@@ -169,3 +243,17 @@ Esta página recoge de forma cronológica todas las decisiones técnicas, arquit
 - **Motivo:** la segunda revisión solo confirmaba que se había hecho lo que el revisor ya había pedido por escrito, y retrasaba la integración hasta 48 h más. Mientras, la rama se aleja de `trunk` y las tareas que dependen de ella esperan. La trazabilidad no se pierde: la petición y la respuesta, con su commit, quedan en la issue.
 - **Cómo se aplica:** CONTRIBUTING (secciones 1, 6, 9 y 10) y `CI_issue_closed.yml`. El workflow acepta como última revisión un «❌ Cambios solicitados» si después hay un comentario `## Cambios aplicados` del responsable de la tabla *Seguimiento* que cite un commit existente del repositorio. Las reglas están en `.github/scripts/review-check.js`, con pruebas que ejecuta `CI_scripts.yml`.
 - **Aprobación y corrección del acta:** la regla la hablaron el PM y el equipo, y el PM la confirma el 02/12/2026. Corrige la §7.4 del acta fundacional, que pedía integrar «con el visto bueno» del revisor. La §9 del acta pide aprobar las modificaciones en reunión; se registra aquí para que quede constancia.
+
+---
+
+### 02/12/2026 — Contadores de descargas y visitas: únicos por navegador (#43)
+- **Decisión:** el contador de descargas y el de visitas de un dataset cuentan **únicos**: una vez por cada par (usuario o anónimo, cookie del navegador). Se muestran en la página del dataset, en Explore y en `/api/v1/datasets`.
+- **Motivo:** `DSDownloadRecordService` y `DSViewRecordService` ya registraban una fila por esa combinación. Contar todas las descargas dejaría que un mismo navegador subiera el contador con recargas, y el contador no reflejaría cuántas personas han descargado el dataset.
+- **Consecuencia:** quien borra las cookies o cambia de navegador vuelve a contar. Es el mismo criterio que ya usaban los ficheros (`HubfileDownloadRecord`, `HubfileViewRecord`).
+
+---
+
+### 04/12/2026 — Entrega 0.2.0
+- **Decisión:** Traer `main` a `trunk` (f64bf82, sin cambios de contenido), llevar `trunk` a `main` (fc64fb2), etiquetar `0.2.0` y publicar la [release 0.2.0](https://github.com/jjuanx/FutbolHub/releases/tag/0.2.0). Incluye lo integrado en `trunk` desde 0.1.0: Render y CD (#8, #9, #51), fakenodo (#26–#29), dominio de fútbol (#15, #16, #18, #19, #23, #25, #30), versiones y metadatos (#33, #37–#39), búsqueda (#21, #40–#42) y proceso (#49, #50). CI de `main` en verde (Commits, Lint, Pytest y `node --test`).
+- **Retraso:** el hito era el 30/11; la entrega dependía de #8 y #9, que se integraron entre el 03/12 y el 04/12.
+- **Pendiente:** el CD no pudo desplegar `fc64fb2` porque falta el secreto `RENDER_DEPLOY_HOOK_URL` en el repositorio (#59). Producción sigue en la versión de 0.1.0 hasta que se añada el secreto y se reejecute *Deploy on Render*.

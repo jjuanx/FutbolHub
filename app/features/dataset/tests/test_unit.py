@@ -25,7 +25,7 @@ from app.features.dataset.models import (
     validate_number_of_teams,
 )
 from app.features.dataset.seeders import ACTIVITY_PROFILES, activity_dates
-from app.features.dataset.services import SizeService, calculate_checksum_and_size
+from app.features.dataset.services import SizeService, calculate_checksum_and_size, summarise_by_month
 from app.features.featuremodel.models import FeatureModel
 from app.features.hubfile.models import Hubfile
 from app.features.resultsfile.models import ResultsFile
@@ -368,3 +368,12 @@ def test_dataset_without_a_concept_is_its_only_and_latest_version():
     dataset = DataSet(ds_meta_data=_meta())
     assert dataset.versions() == [dataset]
     assert dataset.is_latest_version()
+
+
+def test_summarise_by_month_counts_each_month_in_ascending_order():
+    dates = [datetime(2026, 11, 3), datetime(2026, 9, 30), datetime(2026, 11, 1)]
+    assert summarise_by_month(dates) == {"total": 3, "by_month": {"2026-09": 1, "2026-11": 2}}
+
+
+def test_summarise_by_month_of_no_records_is_empty():
+    assert summarise_by_month([]) == {"total": 0, "by_month": {}}

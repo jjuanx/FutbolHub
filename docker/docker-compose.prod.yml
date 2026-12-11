@@ -1,8 +1,14 @@
+# Optional manual self-hosting. The project's production service uses Render.
+# Build explicitly with `docker compose -f docker/docker-compose.prod.yml build web`.
 services:
 
   web:
     container_name: web_app_container
-    image: <your_dockerhub_name>/uvlhub:latest
+    image: futbolhub:local
+    pull_policy: never
+    build:
+      context: ../
+      dockerfile: docker/images/Dockerfile.prod
     env_file:
       - ../.env
     # Not published to the host: nginx is the only thing that talks to the app,
@@ -48,14 +54,6 @@ services:
       - "80:80"
     depends_on:
       - web
-    restart: always
-
-  watchtower:
-    container_name: watchtower_container
-    image: containrrr/watchtower
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-    command: --cleanup --interval 120 web_app_container
     restart: always
 
 volumes:

@@ -8,7 +8,8 @@ from flask_login import current_user
 from splent_framework.configuration.configuration import uploads_folder_name
 from splent_framework.services.BaseService import BaseService
 
-from app.features.dataset.models import BaseDataset, DataSet
+from app.features.dataset import storage
+from app.features.dataset.models import BaseDataset, DataSet, DatasetType
 from app.features.featuremodel.models import FeatureModel
 from app.features.zenodo.repositories import ZenodoRepository
 from app.features.zenodo.settings import api_url
@@ -149,7 +150,7 @@ class ZenodoService(BaseService):
     def _build_metadata(self, dataset: BaseDataset) -> dict:
         """The metadata block of a deposition, built from the dataset (creation and edition share it)."""
         publication_type = dataset.ds_meta_data.publication_type.value
-        return {
+        metadata = {
             "title": dataset.ds_meta_data.title,
             "upload_type": "dataset" if publication_type == "none" else "publication",
             **({"publication_type": publication_type} if publication_type != "none" else {}),
@@ -166,6 +167,14 @@ class ZenodoService(BaseService):
             "access_right": "open",
             "license": "CC-BY-4.0",
         }
+        if dataset.dataset_type == DatasetType.FOOTBALL.value:
+            # The football metadata (#24): searchable as keywords and readable in the record's notes.
+            metadata["keywords"] += ["football", dataset.competition, dataset.season]
+            metadata["notes"] = (
+                f"Competition: {dataset.competition}. Country: {dataset.country}. Season: {dataset.season}. "
+                f"Teams: {dataset.number_of_teams}. Data source: {dataset.data_source}."
+            )
+        return metadata
 
     def update_deposition_metadata(self, deposition_id: int, dataset: BaseDataset) -> dict:
         """Correct the metadata of a published deposition keeping its DOI (#38).
@@ -200,6 +209,23 @@ class ZenodoService(BaseService):
             requests.post(f"{deposition_url}/actions/discard", params=self.params, headers=self.headers)
             raise
 
+    def upload_dataset_file(self, deposition_id: int, file_path: str, name: str) -> dict:
+        """Upload one file of a dataset to a deposition, under ``name`` (#24: the CSV files of a football dataset).
+
+        Raises if Zenodo does not accept it. The error does not include the response: it is not needed and
+        keeps the message free of anything the provider echoes back.
+        """
+        with open(file_path, "rb") as file:
+            response = requests.post(
+                f"{self.ZENODO_API_URL}/{deposition_id}/files",
+                params=self.params,
+                data={"name": name},
+                files={"file": file},
+            )
+        if response.status_code != 201:
+            raise Exception(f"Failed to upload the file {name}")
+        return response.json()
+
     def upload_file(self, dataset: DataSet, deposition_id: int, feature_model: FeatureModel, user=None) -> dict:
         """
         Upload a file to a deposition in Zenodo.
@@ -215,7 +241,7 @@ class ZenodoService(BaseService):
         uvl_filename = feature_model.fm_meta_data.uvl_filename
         data = {"name": uvl_filename}
         user_id = current_user.id if user is None else user.id
-        file_path = os.path.join(uploads_folder_name(), f"user_{str(user_id)}", f"dataset_{dataset.id}/", uvl_filename)
+        file_path = os.path.join(storage.files_folder(dataset, user_id, root=uploads_folder_name()), uvl_filename)
 
         publish_url = f"{self.ZENODO_API_URL}/{deposition_id}/files"
         with open(file_path, "rb") as file:
@@ -256,6 +282,42 @@ class ZenodoService(BaseService):
         if response.status_code != 200:
             raise Exception("Failed to get deposition")
         return response.json()
+
+    def new_version(self, deposition_id: int) -> dict:
+        """Open a new version of a published deposition and return its draft (#35).
+
+        Zenodo and Fakenodo answer ``newversion`` with the original record, and the draft is the one that
+        ``links.latest_draft`` points to. The draft starts with a copy of the files of the version it
+        comes from, and it must not be published yet.
+        """
+        response = requests.post(
+            f"{self.ZENODO_API_URL}/{deposition_id}/actions/newversion", params=self.params, headers=self.headers
+        )
+        if response.status_code != 201:
+            raise Exception("Failed to create a new version of the deposition")
+        link = (response.json().get("links") or {}).get("latest_draft") or ""
+        try:
+            draft_id = int(link.rstrip("/").rsplit("/", 1)[-1])
+        except ValueError:
+            raise Exception("The new version has no draft") from None
+        draft = self.get_deposition(draft_id)
+        if draft.get("submitted"):
+            raise Exception("The new version has no draft")
+        return draft
+
+    def delete_deposition_file(self, deposition_id: int, file_id) -> None:
+        """Remove a file from a draft deposition (#35: a file removed or replaced in the new version)."""
+        response = requests.delete(
+            f"{self.ZENODO_API_URL}/{deposition_id}/files/{file_id}", params=self.params, headers=self.headers
+        )
+        if response.status_code != 204:
+            raise Exception("Failed to delete a file of the deposition")
+
+    def delete_deposition(self, deposition_id: int) -> None:
+        """Discard a draft deposition that will not be published (#35), so the concept accepts a new one."""
+        response = requests.delete(f"{self.ZENODO_API_URL}/{deposition_id}", params=self.params, headers=self.headers)
+        if response.status_code not in (201, 204):
+            raise Exception("Failed to delete the deposition")
 
     def get_doi(self, deposition_id: int) -> str:
         """
