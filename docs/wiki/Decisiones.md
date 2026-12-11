@@ -14,8 +14,11 @@
   y, sin Zenodo, lo subido se quedaba sin DOI.
 - **Consecuencias:** lo subido en directo se pierde en el siguiente reinicio, y
   el almacén de Fakenodo también. En producción existen `user1@example.com` y
-  `user2@example.com` con contraseña `1234`. Un disco persistente (plan de
-  pago de Render) quitaría la primera limitación; se descarta por coste.
+  `user2@example.com` con contraseña `1234`. Fakenodo queda abierto y sin
+  autenticación en producción: cualquiera puede crear depósitos y subir
+  ficheros al disco de Render. Se acepta para la defensa. Un disco persistente
+  (plan de pago de Render) quitaría la primera limitación; se descarta por
+  coste.
 
 ### 10/12/2026 — Propuesta de TLS verificado por entorno (#52)
 

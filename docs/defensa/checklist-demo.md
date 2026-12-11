@@ -20,8 +20,8 @@ tú.
       «Unsynchronized datasets». Si queda sin sincronizar, los tramos 1 y 4 se
       hacen en local. Borrar o ignorar el dataset de prueba después.
 - [ ] **Decisión anotada** en la issue #14: demo en Render (plan A) o en local
-      (plan B), y qué tramos van en cada uno. Fakenodo, el tramo 2 completo,
-      solo existe en local (`features_dev`).
+      (plan B), y qué tramos van en cada uno. Desde la 1.0.1 (#62) Fakenodo
+      también está en Render, así que el tramo 2 se puede hacer allí.
 - [ ] No se despliega (no se integra en `main`) **después** de preparar los
       datos en Render: los ficheros subidos viven en el sistema de ficheros del
       contenedor y el plan gratuito **no los conserva** entre despliegues ni

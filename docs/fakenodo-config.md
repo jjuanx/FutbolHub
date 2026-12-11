@@ -41,7 +41,12 @@ fragmento: el token, si se utiliza Zenodo real, se configura por separado.
 
 Sin `ZENODO_API_URL`, se conservan los valores por defecto anteriores: Zenodo
 en producción y sandbox en los demás entornos. Los ejemplos de producción
-no se cambian y Fakenodo sigue excluido de `features_prod`.
+no se cambian.
+
+Actualización del 11/12/2026 (#62): Fakenodo pasa a `features_prod` para la
+defensa. En Render, si no se define `ZENODO_API_URL`, `render_entrypoint.sh`
+la apunta a `http://127.0.0.1:80/fakenodo/api/deposit/depositions`, el propio
+contenedor. Fakenodo queda abierto y sin autenticación en producción.
 
 ## Pruebas y alcance
 

@@ -150,9 +150,12 @@ abrir el código.
 
 ### Manuel
 
-- **¿Por qué Fakenodo es una feature de desarrollo?** Es un simulador que
-  comparte el entorno Docker; vive en `features_dev` y no se activa en producción
-  (#26). Guarda depósitos y ficheros en SQLite.
+- **¿Por qué Fakenodo está también en producción?** Nació como feature de
+  desarrollo (`features_dev`, #26). Para la defensa se activa también en
+  `features_prod` (#62): Render no tiene Zenodo y sin DOI lo subido no sale en
+  Explore. Si no se define `ZENODO_API_URL`, el entrypoint la apunta al propio
+  contenedor. Guarda depósitos y ficheros en SQLite, en el disco efímero de
+  Render.
 - **¿Cómo se cambia a Zenodo?** `ZENODO_API_URL` (y, para Zenodo real,
   `ZENODO_ACCESS_TOKEN` aparte). Sin la variable, en producción se usa Zenodo y
   fuera, el sandbox.
@@ -229,20 +232,20 @@ el código y aquí se dejan para decidir.
    #178, #177 en el acta). Son números del repositorio de la asignatura; las
    issues de FutbolHub son #1 a #61. Propuesta: hablar de «versionado menor»,
    «tendencias» y las issues propias (#37 a #39, #45 y #46...).
-2. **Render no está en la 1.0.0.** `https://futbolhub.onrender.com/health` da
-   `fc64fb2` (0.2.0). Faltan en Render #20, #22, #24, #31, #32, #34, #35, #43 a #46,
-   #60 y #61. La frase final del tramo 6 solo es cierta cuando se cierre #13 y el
-   SHA de `/health` sea el de la 1.0.0.
-3. **Fakenodo no está en Render.** `features_prod` está vacío y
-   `/fakenodo/health` da 404 en Render. El tramo 2 solo se puede hacer en local
-   o en el vídeo. `render.yaml` tampoco define `ZENODO_API_URL` ni
-   `ZENODO_ACCESS_TOKEN`: está sin verificar que Render publique datasets con
-   DOI (afecta a los tramos 1 y 4). Es una decisión de DevOps y queda como
-   comentario en #14, no se resuelve aquí.
-4. **Base de datos de Render vacía y ficheros efímeros.** El entrypoint de
-   Render no siembra datos y los ficheros subidos no sobreviven a un
-   despliegue (plan gratuito): los datos de la demo se crean a mano después
-   del último despliegue.
+2. **Render ya sirve la 1.0.0** (`c495e20`, desplegada el 11/12, #13) y, con
+   #62, la 1.0.1. Resuelto: la frase final del tramo 6 es cierta si el SHA de
+   `/health` es el de la última etiqueta.
+3. **Fakenodo está en Render desde la 1.0.1** (#62). `features_prod` lo incluye
+   y `ZENODO_API_URL` apunta al propio contenedor, así que lo subido recibe DOI.
+   El tramo 2 se puede hacer en Render. Corrige la decisión de #29 (D-15).
+   Fakenodo queda abierto y sin autenticación en producción: se acepta para la
+   defensa.
+4. **Datos de ejemplo y ficheros efímeros.** Desde la 1.0.1 el entrypoint de
+   Render siembra la base si faltan los usuarios de ejemplo y recupera los
+   ficheros de los datasets sembrados en cada arranque. Lo que se sube en
+   directo no sobrevive a un despliegue ni a que el servicio se duerma (plan
+   gratuito): se sube después del último despliegue y con el servicio
+   despierto.
 5. **Tramo 3, «importados y rechazados» en un ZIP.** Con un CSV roto o una ruta
    peligrosa se rechaza **todo** el ZIP (los válidos salen como «Not imported»).
    Los «Imported» solo se ven con un ZIP sin problemas. El guion usa dos ZIP.
