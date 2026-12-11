@@ -1,5 +1,19 @@
 # Decisiones del Equipo — FutbolHub
 
+### 10/12/2026 — Propuesta de TLS verificado por entorno (#52)
+
+- Se prepara `MARIADB_TLS_MODE=verify_identity` para coordinar PyMySQL y el
+  cliente CLI de las imágenes. Exige CA confiable, nombre correcto y TLS;
+  PyMySQL 1.1.1 rechaza la ausencia de SSL antes de enviar autenticación.
+- El modo predeterminado conserva el desarrollo local sin TLS. No se
+  modifican automáticamente las variables ni el despliegue de Render.
+- Validación local: 20 casos TLS; suite sin Selenium 1116 correctas y
+  cobertura 97,35 %. Imagen Render con migraciones `004` y salud HTTP 200
+  sobre una base de ensayo cifrada. No se usan coordenadas de producción.
+- Pendientes: sesión autenticada de filess.io, revisión, CI y activación
+  coordinada en producción. La versión real aportada por Manuel (11.6.2)
+  no se confunde con la 10.7.4 del ensayo. Véase [TLS](../database-tls.md).
+
 ### 04/12/2026 — Propuesta de CI obligatorio y protección de ramas (#56)
 
 - El CD exigirá Commits, Lint, Pytest y Selenium para el mismo SHA de main;

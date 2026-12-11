@@ -38,6 +38,7 @@ RUN apt-get update \
 
 # Lets the 11.8 client talk to the MariaDB 10.7.4 server, which has no TLS (#51).
 COPY docker/mariadb/client.cnf /etc/mysql/conf.d/futbolhub-client.cnf
+COPY --chmod=0755 docker/mariadb/mariadb-tls.sh /usr/local/bin/mariadb
 
 COPY --from=builder /opt/venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
@@ -64,6 +65,7 @@ RUN find . -type d -name "__pycache__" -exec rm -r {} + && \
 # Copy entrypoint and the script it waits on, both executable
 COPY --chmod=0755 docker/entrypoints/render_entrypoint.sh /workspace/render_entrypoint.sh
 COPY --chmod=0755 scripts/wait-for-db.sh /workspace/scripts/wait-for-db.sh
+COPY scripts/check_database_tls.py /workspace/scripts/check_database_tls.py
 
 # Expose port 80
 EXPOSE 80

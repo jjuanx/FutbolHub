@@ -12,6 +12,7 @@ from splent_framework.managers.logging_manager import LoggingManager
 from splent_framework.nav.nav_registry import get_nav_items
 from sqlalchemy.engine import make_url
 
+from app.database_tls import configure_database_tls
 from app.feature_loader import register_features
 
 load_dotenv()
@@ -32,6 +33,7 @@ def create_app(config_name: str = "development") -> Flask:
     ConfigManager(app).load_config(config_name=config_name)
     _apply_database_port(app)
     db.init_app(app)
+    configure_database_tls(app, db)
     migrate.init_app(app, db)
 
     env = "prod" if config_name == "production" else "dev"
