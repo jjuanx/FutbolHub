@@ -23,7 +23,9 @@ features_dev = [
     "fakenodo",
 ]
 # Render handles production deployments through CD_render.yml.
-features_prod = []
+features_prod = [
+    "fakenodo",
+]
 
 # --------------------
 # Formatting & linting

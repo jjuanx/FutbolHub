@@ -57,6 +57,23 @@ else
     flask db upgrade
 fi
 
+# Demo data (#62): seed the database if the example users are missing, and copy
+# back the example files of the seeded datasets. Render's free plan wipes the
+# disk on every deploy and every time the service sleeps; the database survives.
+# A failure here must not keep the application from starting.
+python -c 'from app import app
+from app.features.dataset.demo_data import prepare_demo_data
+with app.app_context():
+    print("Demo data: seeded=%s, restored files=%s" % prepare_demo_data())' \
+    || echo "Demo data could not be prepared; starting anyway"
+
+# Fakenodo runs in this same service (#62): uploads get their DOI from it.
+# Loopback keeps the call inside the container, and record_url() turns the
+# record links into relative paths the browser can follow.
+export ZENODO_API_URL="${ZENODO_API_URL:-http://127.0.0.1:80/fakenodo/api/deposit/depositions}"
+
 # Start the application using Gunicorn, binding it to port 80
-# Set the logging level to info and the timeout to 3600 seconds
-exec gunicorn --bind 0.0.0.0:80 app:app --log-level info --timeout 3600
+# Set the logging level to info and the timeout to 3600 seconds.
+# Threads: an upload calls Fakenodo over HTTP on this same server, so one
+# request must be able to wait for another (a single sync worker deadlocks).
+exec gunicorn --bind 0.0.0.0:80 app:app --log-level info --timeout 3600 --threads 8

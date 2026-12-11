@@ -16,49 +16,52 @@ La issue pide el guion «sobre la versión de Render». Antes de grabar o de
 defender hay que confirmar tres cosas, porque de ellas depende qué tramos se
 pueden enseñar en Render y cuáles hay que enseñar en local (**plan B**):
 
-| Comprobación | Cómo | Estado el 10/12/2026 |
+| Comprobación | Cómo | Estado el 11/12/2026 (1.0.1, #62) |
 |---|---|---|
-| Render sirve la 1.0.0 | `GET https://futbolhub.onrender.com/health` devuelve `{"commit": "<SHA>", "status": "ok"}`; el SHA debe ser el de la etiqueta `1.0.0` | Sirve `fc64fb2`, que es la **0.2.0**. La 1.0.0 (#13) no está hecha |
-| Fakenodo disponible | `GET /fakenodo/health` debe dar 200 | **404**: `fakenodo` está en `features_dev` y `features_prod` está vacío (`pyproject.toml`), así que Render no tiene Fakenodo |
-| Render puede publicar datasets con DOI | Subir un dataset de prueba y comprobar que sale en «My datasets» con DOI y no en «Unsynchronized datasets» | **Sin verificar.** `render.yaml` no define `ZENODO_API_URL` ni `ZENODO_ACCESS_TOKEN`; sin la primera, en producción el cliente apunta a `zenodo.org` (`app/features/zenodo/settings.py`). Hay que mirar el panel de Render |
+| Render sirve la última entrega | `GET https://futbolhub.onrender.com/health` devuelve `{"commit": "<SHA>", "status": "ok"}`; el SHA debe ser el de la última etiqueta | La 1.0.0 (`c495e20`) se desplegó el 11/12 (#13). Con #62 se despliega la **1.0.1** |
+| Fakenodo disponible | `GET /fakenodo/health` debe dar 200 | **Sí desde la 1.0.1**: `fakenodo` está en `features_dev` y en `features_prod` (#62). Con la 1.0.0 daba 404 |
+| Render puede publicar datasets con DOI | Subir un dataset de prueba y comprobar que sale en «My datasets» con DOI y no en «Unsynchronized datasets» | **Sí desde la 1.0.1**: si no se define `ZENODO_API_URL`, `render_entrypoint.sh` la apunta al Fakenodo del propio contenedor (#62). Comprobarlo con un dataset de prueba antes de la defensa |
 
-Consecuencias para el guion:
+Consecuencias para el guion (desde la 1.0.1, #62):
 
-- Los tramos 1, 4 y 6 (subir, versionar, descargar) funcionan en Render solo si
-  la tercera comprobación sale bien. Si no, se hacen en local.
-- El tramo 2 (Fakenodo) **solo se puede enseñar en local** (o en el vídeo
-  grabado en local), nunca en Render.
-- Los tramos 3 (ZIP y GitHub) y 5 (búsqueda) no dependen de Zenodo/Fakenodo y se
-  pueden enseñar en Render: el ZIP y la importación de GitHub solo guardan
-  ficheros temporales del usuario y la búsqueda solo lee datasets.
-- La base de datos de Render está **vacía** (`GET /api/v1/datasets/` devuelve
-  `{"items": []}` el 10/12) y el entrypoint de Render no ejecuta los seeders:
-  los datos hay que crearlos a mano (checklist, apartado 2).
+- Todos los tramos se pueden enseñar en Render, también el 2 (Fakenodo). Lo que
+  se sube recibe DOI de Fakenodo y aparece en Explore, la portada y las
+  tendencias.
+- En cada arranque, Render siembra la base si faltan los usuarios de ejemplo y
+  vuelve a copiar los ficheros de los datasets sembrados. Los usuarios
+  `user1@example.com` y `user2@example.com` (contraseña `1234`) y los cuatro
+  datasets de fútbol existen también en Render.
+- El disco del plan gratuito se borra en cada despliegue y cada vez que el
+  servicio se duerme: **lo que se sube en directo se pierde en el siguiente
+  reinicio**, y con ello el almacén de Fakenodo. No se despliega nada antes de
+  la defensa y el servicio se mantiene despierto (checklist, apartado 2.2).
+- Hasta la 1.0.0 la base de Render estaba vacía y no había Fakenodo: los
+  datos se creaban a mano y el tramo 2 solo se podía hacer en local.
 
 Plan B general: entorno local con Docker (`docker/docker-compose.dev.yml`),
 con Fakenodo, usuarios y datos sembrados (`rosemary db:seed`), en
 `http://localhost`. Es el entorno del vídeo.
 
-## 1. Estado de lo que se enseña (10/12/2026)
+## 1. Estado de lo que se enseña (11/12/2026)
 
-| Funcionalidad | Issues | En `trunk` | En 0.2.0 (lo que corre Render hoy) |
+| Funcionalidad | Issues | En `trunk` | En Render (1.0.1) |
 |---|---|---|---|
 | Subir CSV de fútbol, validador con fila y motivo, formulario | #17, #18 | Sí | Sí |
-| Página del dataset con clasificación y partidos | #19, #20 | Sí | #19 sí, **#20 no** |
+| Página del dataset con clasificación y partidos | #19, #20 | Sí | Sí |
 | Editar metadatos, versión menor, registro de cambios | #37, #38, #39 | Sí | Sí |
-| Sincronizar los CSV con Fakenodo (depósito, ficheros, DOI) | #24 | Sí | **No** |
-| Fakenodo y `ZENODO_API_URL` | #26 a #29 | Sí (solo `features_dev`) | Sí (solo dev) |
+| Sincronizar los CSV con Fakenodo (depósito, ficheros, DOI) | #24 | Sí | Sí |
+| Fakenodo y `ZENODO_API_URL` | #26 a #29 | Sí (`features_dev` y `features_prod`) | Sí |
 | Subir ZIP con protección zip slip y zip bomb | #30 | Sí | Sí |
-| Importar desde GitHub, informe de importados y rechazados | #31, #32 | Sí | **No** |
-| Versionado mayor: modelo, ficheros por versión, nueva versión | #33, #34, #35 | Sí | #33 sí, **#34 y #35 no** |
-| Historial de versiones y concept DOI que abre la última | #36 | Sí (`726d7d8`) | No |
-| Aviso de subida parcial sin borrador huérfano | #61 | Sí (`ee7e6ab`, 10/12) | **No** |
+| Importar desde GitHub, informe de importados y rechazados | #31, #32 | Sí | Sí |
+| Versionado mayor: modelo, ficheros por versión, nueva versión | #33, #34, #35 | Sí | Sí |
+| Historial de versiones y concept DOI que abre la última | #36 | Sí (`726d7d8`) | Sí |
+| Aviso de subida parcial sin borrador huérfano | #61 | Sí (`ee7e6ab`, 10/12) | Sí |
 | Búsqueda avanzada y filtros en la URL | #21, #40, #41, #42 | Sí | Sí |
-| Contador de descargas y visitas, API de estadísticas | #43, #44, #60 | Sí | **No** |
-| Ranking de tendencias y sección en la portada | #45, #46 | Sí | **No** |
-| Descarga en CSV y exportación a JSON | #22 | Sí (`92a9ba5`, 10/12) | **No** |
+| Contador de descargas y visitas, API de estadísticas | #43, #44, #60 | Sí | Sí |
+| Ranking de tendencias y sección en la portada | #45, #46 | Sí | Sí |
+| Descarga en CSV y exportación a JSON | #22 | Sí (`92a9ba5`, 10/12) | Sí |
 
-Lo que esté en la columna `trunk` llegará a Render con la 1.0.0. Lo que esté
+Desde la 1.0.0 todo lo de la columna `trunk` está en Render. Lo que esté
 «sin integrar» o «cambios solicitados» se enseña **solo si está integrado a fecha de la
 grabación**; en cada tramo se indica el plan B.
 
