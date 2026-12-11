@@ -35,6 +35,19 @@ Consecuencias para el guion:
   `{"items": []}` el 10/12) y el entrypoint de Render no ejecuta los seeders:
   los datos hay que crearlos a mano (checklist, apartado 2).
 
+**Actualización del 11/12/2026 (#62, entrega 1.0.1):**
+- Render arranca con fakenodo (`features_prod`) y `ZENODO_API_URL` apunta al
+  propio servicio, así que lo que se sube recibe DOI y aparece en Explore. El
+  tramo 2 y los tramos 1, 4 y 6 se pueden enseñar en Render.
+- En cada arranque, Render siembra la base si faltan los usuarios de ejemplo y
+  vuelve a copiar los ficheros de los datasets sembrados. Los usuarios
+  `user1@example.com` y `user2@example.com` (contraseña `1234`) existen también
+  en Render.
+- El disco del plan gratuito se borra en cada despliegue y cada vez que el
+  servicio se duerme: **lo que se sube en directo se pierde en el siguiente
+  reinicio**. No se despliega nada antes de la defensa y el servicio se
+  mantiene despierto (checklist, apartado 2.2).
+
 Plan B general: entorno local con Docker (`docker/docker-compose.dev.yml`),
 con Fakenodo, usuarios y datos sembrados (`rosemary db:seed`), en
 `http://localhost`. Es el entorno del vídeo.
