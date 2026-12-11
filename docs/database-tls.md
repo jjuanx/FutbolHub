@@ -33,11 +33,14 @@ o ejecutar el wrapper en Linux. Vagrant mantiene por defecto el modo local.
 
 ## Comprobación privada de filess.io
 
-La configuración local disponible apunta al desarrollo, no a filess.io. No
-se dispone de sus credenciales en esta tarea y **no se acredita todavía una
-sesión autenticada de producción con TLS**. El resultado previo aportado por
-Manuel fue MariaDB `11.6.2-MariaDB-ubu2404-log`; no se confunde con la 10.7.4
-del ensayo ni se cambia la versión del proveedor.
+El 10/12/2026 se ejecutó el diagnóstico autenticado contra filess.io desde el
+equipo local, con CA e identidad del servidor verificadas. Resultado: MariaDB
+`11.6.2-MariaDB-ubu2404-log`, TLS `TLSv1.3` y cipher
+`TLS_AES_256_GCM_SHA384`. La evidencia de solo lectura está registrada en el
+[comentario de #52](https://github.com/jjuanx/FutbolHub/issues/52#issuecomment-7599643246).
+No se publican coordenadas ni credenciales ni se cambia la versión del proveedor.
+Este resultado no se confunde con MariaDB 10.7.4 del ensayo y **no acredita
+todavía que la sesión de la aplicación de Render use TLS**.
 
 El diagnóstico `scripts/check_database_tls.py` verifica TLS siempre, aunque
 el modo de la aplicación esté desactivado. Solo ejecuta SELECT VERSION y
@@ -113,8 +116,9 @@ y compatibilidad local sin TLS. No se conectan a filess.io ni a Render.
   El diagnóstico incluido en esa imagen confirma el cifrado y la identidad.
 - Black, isort, Flake8 y validación de sintaxis del wrapper correctos.
 
-Estos resultados no acreditan el proveedor real: falta la conexión
-autenticada de filess.io y la activación/verificación de producción.
+Estos ensayos se complementan con la comprobación autenticada de filess.io
+registrada arriba. Sigue pendiente activar y verificar la sesión de la
+aplicación de Render tras la integración y entrega.
 
 Referencias: [cliente MariaDB](https://mariadb.com/docs/server/clients-and-utilities/mariadb-client/mariadb-command-line-client),
 [autenticación de PyMySQL 1.1.1](https://github.com/PyMySQL/PyMySQL/blob/v1.1.1/pymysql/connections.py).

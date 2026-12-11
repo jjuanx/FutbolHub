@@ -13,6 +13,33 @@ from app.database_tls import VerifiedConnection, _verified_connector, configure_
 pytestmark = pytest.mark.unit
 
 
+def test_rosemary_console_uses_the_tls_policy_client(monkeypatch):
+    import importlib.util
+    from pathlib import Path
+
+    from click.testing import CliRunner
+
+    source = Path(__file__).resolve().parents[1] / "rosemary/src/rosemary/commands/db_console.py"
+    spec = importlib.util.spec_from_file_location("console_tls_regression", source)
+    console = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(console)
+    monkeypatch.setenv("MARIADB_TLS_MODE", "verify_identity")
+    for key, value in {
+        "MARIADB_HOSTNAME": "db.invalid",
+        "MARIADB_PORT": "3306",
+        "MARIADB_USER": "demo",
+        "MARIADB_PASSWORD": "demo",
+        "MARIADB_DATABASE": "demo",
+    }.items():
+        monkeypatch.setenv(key, value)
+    with patch.object(console, "load_dotenv"), patch.object(console.subprocess, "run") as run:
+        result = CliRunner().invoke(console.db_console)
+    assert result.exit_code == 0
+    assert run.call_args.args[0].split()[0] == "mariadb"
+    assert run.call_args.kwargs == {"shell": True, "check": True}
+    assert console.os.environ["MARIADB_TLS_MODE"] == "verify_identity"
+
+
 def test_plaintext_is_rejected_before_authentication():
     connection = object.__new__(VerifiedConnection)
     connection.server_capabilities = 0
