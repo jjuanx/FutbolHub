@@ -35,10 +35,10 @@ funcionando, 5 de resultados, 10 de cambio en directo y 15 de preguntas
 | Tarea o criterio de la issue | Estado |
 |---|---|
 | Guion de la demo sobre la versión de Render | Hecho en esta rama, con el plan B local (Fakenodo no existe en Render) |
-| Diapositivas sobre trazabilidad | **Contenido** hecho en `trazabilidad.md`; falta montar el fichero de la presentación |
+| Diapositivas sobre trazabilidad | Contenido en `trazabilidad.md`; la presentación se monta fuera del repositorio |
 | Reparto del tiempo por miembro | Hecho (`guion-defensa.md`) |
-| Ensayo con todo el equipo la semana anterior | **Pendiente.** La defensa es en cuatro días: se propone el 11/12 (técnico) y el 13/12 (completo y cronometrado) |
-| Ensayo completo registrado en el diario | **Pendiente**; plantilla en el apartado 6 del checklist |
+| Ensayo con todo el equipo la semana anterior | Hecho el 10/12, online, con los seis miembros |
+| Ensayo completo registrado en el diario | Hecho: [acta del 10/12](../wiki/Acta-2026-12-10-Ensayo-Defensa.md) |
 | Revisión de otro miembro registrada y CI en verde | Hecho: aprobada por @RobertoRoloG |
 
 ## Qué está listo y qué no (10/12/2026)
