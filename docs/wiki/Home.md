@@ -24,6 +24,7 @@ Según la sección 4 del [Acta Fundacional](Acta-Fundacional), esta wiki constit
 - **[Plantilla de acta de reunión](Plantilla-Acta-Reunion)** — Formato estándar acordado (asistentes, temas tratados, acuerdos y tareas con responsable).
 - **[08/11/2026 — Acta Fundacional (v2)](Acta-Fundacional)** — Constitución del equipo, definición del dominio FutbolHub, reparto de roles y WIs, acuerdos de comunicación, EGCFlow, régimen interno y CI/CD ([PDF firmado en el repositorio](https://github.com/jjuanx/FutbolHub/blob/trunk/docs/FutbolHub%20-%20Acta%20fundacional%20v2%20corregida.pdf)).
 - **[09/11/2026 — Reunión y Seguimiento Oficial 1](Acta-2026-11-09-Seguimiento-1)** — Entrega del acta fundacional en el primer seguimiento con el tutor José Manuel Sánchez Ruiz y acuerdos de puesta en marcha del repositorio.
+- **[10/12/2026 — Ensayo de la defensa](Acta-2026-12-10-Ensayo-Defensa)** — Ensayo online con todo el equipo (#14).
 
 ---
 
