@@ -21,9 +21,9 @@ def _football_files(dataset):
 def test_discover_seeders_finds_every_feature_seeder_in_priority_order():
     names = [type(seeder).__name__ for seeder in demo_data.discover_seeders()]
 
-    assert names[0] == "AuthSeeder"
-    assert {"DataSetSeeder", "ResultsFileSeeder", "DatasetActivitySeeder"} <= set(names)
-    assert names.index("ResultsFileSeeder") < names.index("DatasetActivitySeeder")
+    assert {"AuthSeeder", "DataSetSeeder", "ResultsFileSeeder", "DatasetActivitySeeder"} <= set(names)
+    order = ["AuthSeeder", "DataSetSeeder", "ResultsFileSeeder", "DatasetActivitySeeder"]
+    assert [names.index(name) for name in order] == sorted(names.index(name) for name in order)
     assert len(names) == len(set(names))
 
 

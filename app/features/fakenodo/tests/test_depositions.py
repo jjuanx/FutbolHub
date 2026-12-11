@@ -145,12 +145,13 @@ def test_store_survives_new_application(test_client):
     assert restarted.test_client().get(f"{BASE}/{deposition['id']}").get_json() == deposition
 
 
-def test_api_is_not_available_in_production(monkeypatch):
+def test_api_is_available_in_production(monkeypatch):
+    """Render has no Zenodo: uploads there get their DOI from Fakenodo in the same service (#62)."""
     from app import create_app
 
     monkeypatch.setenv("SECRET_KEY", "local-test-only-secret-key")
     application = create_app("production")
-    assert not any(rule.rule.startswith("/fakenodo") for rule in application.url_map.iter_rules())
+    assert any(rule.rule == "/fakenodo/health" for rule in application.url_map.iter_rules())
 
 
 def test_real_zenodo_client_can_create_upload_publish_and_read_doi(test_client, tmp_path, monkeypatch):
