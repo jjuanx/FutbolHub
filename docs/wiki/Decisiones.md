@@ -1,5 +1,22 @@
 # Decisiones del Equipo — FutbolHub
 
+### 11/12/2026 — Fakenodo y datos de ejemplo en Render para la defensa (#62)
+
+- **Decisión:** Render carga Fakenodo (`features_prod`) y, si no se define
+  `ZENODO_API_URL`, la apunta al propio contenedor. Así lo que se sube en
+  Render recibe DOI y aparece en Explore. En cada arranque se siembra la base
+  si faltan los usuarios de ejemplo y se vuelven a copiar los ficheros de los
+  datasets sembrados. Gunicorn arranca con hilos para que la subida pueda
+  llamar a Fakenodo en el mismo servidor. **Corrige** la decisión de #29
+  («producción no carga el simulador»).
+- **Motivo:** en Render no había ningún dataset visible: la base no se
+  sembraba, el disco del plan gratuito se borra en cada despliegue o reinicio
+  y, sin Zenodo, lo subido se quedaba sin DOI.
+- **Consecuencias:** lo subido en directo se pierde en el siguiente reinicio, y
+  el almacén de Fakenodo también. En producción existen `user1@example.com` y
+  `user2@example.com` con contraseña `1234`. Un disco persistente (plan de
+  pago de Render) quitaría la primera limitación; se descarta por coste.
+
 ### 10/12/2026 — Propuesta de TLS verificado por entorno (#52)
 
 - Se prepara `MARIADB_TLS_MODE=verify_identity` para coordinar PyMySQL y el
